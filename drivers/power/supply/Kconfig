@@ -283,6 +283,17 @@ config BATTERY_WM97XX
 	help
 	  Say Y to enable support for battery measured by WM97xx aux port.
 
+config BATTERY_SM5705
+	tristate "Silicon Mitus SM5705 fuel gauge (read-only)"
+	depends on I2C
+	depends on IIO
+	help
+	  Read-only driver for the SM5705 fuel gauge used in
+	  Samsung Galaxy A9 (2018): SOC, voltage, current and temperature.
+
+	  To compile this driver as a module, choose M here. The module
+	  will be called sm5705_fuel_gauge.
+
 config BATTERY_SBS
 	tristate "SBS Compliant gas gauge"
 	depends on I2C
