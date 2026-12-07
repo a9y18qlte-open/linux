@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/power/supply/siliconmitus,sm5705-charger.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Silicon Mitus SM5705 battery charger
+
+maintainers:
+  - James Nguyen <tienthong2004@gmail.com>
+
+description:
+  The SM5705 is a power management IC with a battery charger, a 5 V boost
+  converter for USB devices, a flash LED driver and a USB cable detector (MUIC).
+  The cable detector has its own I2C address.
+
+allOf:
+  - $ref: power-supply.yaml#
+
+properties:
+  compatible:
+    const: siliconmitus,sm5705-charger
+
+  reg:
+    items:
+      - description: Charger, boost converter and flash LED registers
+      - description: Cable detector registers
+
+  reg-names:
+    items:
+      - const: charger
+      - const: muic
+
+  interrupts:
+    maxItems: 1
+
+  enable-gpios:
+    description: Line that enables charging
+    maxItems: 1
+
+  io-channels:
+    items:
+      - description: Charger thermistor
+
+  io-channel-names:
+    items:
+      - const: temp
+
+  wakeup-source: true
+
+  usb-otg-vbus:
+    type: object
+    description: The 5 V output for USB devices
+    $ref: /schemas/regulator/regulator.yaml#
+    unevaluatedProperties: false
+
+  led:
+    type: object
+    description: The flash LED
+    $ref: /schemas/leds/common.yaml#
+    unevaluatedProperties: false
+
+    required:
+      - led-max-microamp
+      - flash-max-microamp
+      - flash-max-timeout-us
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - interrupts
+  - enable-gpios
+  - io-channels
+  - io-channel-names
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    #include <dt-bindings/iio/qcom,spmi-vadc.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+    #include <dt-bindings/leds/common.h>
+
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        charger@49 {
+            compatible = "siliconmitus,sm5705-charger";
+            reg = <0x49>, <0x25>;
+            reg-names = "charger", "muic";
+            interrupts-extended = <&tlmm 69 IRQ_TYPE_LEVEL_LOW>;
+            enable-gpios = <&tlmm 63 GPIO_ACTIVE_LOW>;
+            io-channels = <&pm660_adc ADC5_AMUX_THM2_100K_PU>;
+            io-channel-names = "temp";
+            wakeup-source;
+
+            usb-otg-vbus {
+                regulator-name = "usb_otg_vbus";
+                regulator-min-microvolt = <5100000>;
+                regulator-max-microvolt = <5100000>;
+            };
+
+            led {
+                function = LED_FUNCTION_FLASH;
+                color = <LED_COLOR_ID_WHITE>;
+                led-max-microamp = <220000>;
+                flash-max-microamp = <1500000>;
+                flash-max-timeout-us = <1600000>;
+            };
+        };
+    };
