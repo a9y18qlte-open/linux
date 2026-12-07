@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/sound/nxp,tfa9872.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: NXP TFA9872 and TFA9874 audio amplifiers
+
+maintainers:
+  - James Nguyen <tienthong2004@gmail.com>
+
+description:
+  Class-D speaker amplifiers with an I2S input, a boost converter and I2C
+  control.
+
+allOf:
+  - $ref: dai-common.yaml#
+
+properties:
+  compatible:
+    enum:
+      - nxp,tfa9872
+      - nxp,tfa9874
+
+  reg:
+    maxItems: 1
+
+  '#sound-dai-cells':
+    const: 0
+
+  sound-name-prefix: true
+
+  firmware-name:
+    description:
+      Name of the file with the speaker data, for boards that run the speaker
+      protection on the audio DSP.
+    maxItems: 1
+
+  nxp,tfadsp-afe-port:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    description:
+      ID of the audio DSP port that plays to the amplifier. It is set when the
+      speaker protection runs on the audio DSP.
+
+  nxp,max-coil-current:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    description: Raw value of the coil current limit field of the boost converter.
+    default: 0
+
+  nxp,first-boost-voltage:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    description: Raw value of the first boost voltage field.
+    default: 0
+
+  nxp,second-boost-voltage:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    description: Raw value of the second boost voltage field.
+    default: 0
+
+  nxp,first-boost-trip-lvl:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    description: Raw value of the signal level that turns on the first boost voltage.
+    default: 0
+
+  nxp,second-boost-trip-lvl:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    description: Raw value of the signal level that turns on the second boost voltage.
+    default: 0
+
+required:
+  - compatible
+  - reg
+  - '#sound-dai-cells'
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        audio-codec@34 {
+            compatible = "nxp,tfa9872";
+            reg = <0x34>;
+            nxp,max-coil-current = <12>;
+            nxp,first-boost-voltage = <4>;
+            nxp,second-boost-voltage = <5>;
+            nxp,first-boost-trip-lvl = <7>;
+            nxp,second-boost-trip-lvl = <5>;
+            nxp,tfadsp-afe-port = <0x1004>;
+            sound-name-prefix = "Spkr";
+            #sound-dai-cells = <0>;
+        };
+    };
