@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/power/supply/siliconmitus,sm5705-fuel-gauge.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Silicon Mitus SM5705 fuel gauge
+
+maintainers:
+  - James Nguyen <tienthong2004@gmail.com>
+
+description:
+  The fuel gauge of the SM5705 power management IC reports the charge level,
+  voltage and current of the battery. It has its own I2C address.
+
+allOf:
+  - $ref: power-supply.yaml#
+
+properties:
+  compatible:
+    const: siliconmitus,sm5705-fuel-gauge
+
+  reg:
+    maxItems: 1
+
+  io-channels:
+    items:
+      - description: Battery thermistor
+
+  io-channel-names:
+    items:
+      - const: temp
+
+required:
+  - compatible
+  - reg
+  - io-channels
+  - io-channel-names
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/iio/qcom,spmi-vadc.h>
+
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        fuel-gauge@71 {
+            compatible = "siliconmitus,sm5705-fuel-gauge";
+            reg = <0x71>;
+            io-channels = <&pm660_adc ADC5_AMUX_THM5_100K_PU>;
+            io-channel-names = "temp";
+        };
+    };
