@@ -285,6 +285,7 @@ config SND_SOC_ALL_CODECS
 	imply SND_SOC_TAS6424
 	imply SND_SOC_TAS675X
 	imply SND_SOC_TDA7419
+	imply SND_SOC_TFA9872
 	imply SND_SOC_TFA9879
 	imply SND_SOC_TFA989X
 	imply SND_SOC_TLV320ADC3XXX
@@ -2331,6 +2332,18 @@ config SND_SOC_TDA7419
 	tristate "ST TDA7419 audio processor"
 	depends on I2C
 	select REGMAP_I2C
+
+config SND_SOC_TFA9872
+	tristate "NXP Semiconductors TFA9872/TFA9874 amplifier"
+	depends on I2C
+	select CRC32
+	select REGMAP_I2C
+	help
+	  Driver for the NXP TFA9872 and TFA9874 speaker amplifiers with
+	  I2C control, as used in Samsung Galaxy A9 (2018).
+
+	  To compile this driver as a module, choose M here. The module
+	  will be called snd-soc-tfa9872.
 
 config SND_SOC_TFA9879
 	tristate "NXP Semiconductors TFA9879 amplifier"
