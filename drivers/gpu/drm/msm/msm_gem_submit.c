@@ -290,6 +290,24 @@ static int submit_lock_objects_vmbind(struct msm_gem_submit *submit)
 	return ret;
 }
 
+static void submit_prefault_objects(struct msm_gem_submit *submit)
+{
+	struct dma_resv *vm_resv = drm_gpuvm_resv(submit->vm);
+
+	for (unsigned int i = 0; i < submit->nr_bos; i++) {
+		struct drm_gem_object *obj = submit->bos[i].obj;
+
+		if (obj->resv == vm_resv || READ_ONCE(to_msm_bo(obj)->pages))
+			continue;
+
+		if (msm_gem_lock_interruptible(obj))
+			return;
+
+		msm_gem_make_resident_locked(obj, MSM_MADV_WILLNEED);
+		msm_gem_unlock(obj);
+	}
+}
+
 /* This is where we make sure all the bo's are reserved and pin'd: */
 static int submit_lock_objects(struct msm_gem_submit *submit)
 {
@@ -672,6 +690,10 @@ int msm_ioctl_gem_submit(struct drm_device *dev, void *data,
 	ret = submit_lookup_cmds(submit, args, file);
 	if (ret)
 		goto out;
+
+	/* Only matters when all contexts share one VM */
+	if (submit->vm == priv->gpu->vm)
+		submit_prefault_objects(submit);
 
 	/* copy_*_user while holding a ww ticket upsets lockdep */
 	ret = submit_lock_objects(submit);
