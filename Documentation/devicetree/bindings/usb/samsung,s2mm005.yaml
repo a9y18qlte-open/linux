@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/usb/samsung,s2mm005.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Samsung S2MM005 USB Type-C controller
+
+maintainers:
+  - James Nguyen <tienthong2004@gmail.com>
+
+description:
+  The S2MM005 is a USB Type-C and Power Delivery controller with its own
+  firmware. It is controlled over I2C.
+
+properties:
+  compatible:
+    const: samsung,s2mm005
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  vbus-supply:
+    description: The 5 V supply for USB devices
+
+  port:
+    $ref: /schemas/graph.yaml#/properties/port
+    description: Connection to the USB controller that switches its role
+
+required:
+  - compatible
+  - reg
+  - interrupts
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        usb-typec@33 {
+            compatible = "samsung,s2mm005";
+            reg = <0x33>;
+            interrupts-extended = <&tlmm 58 IRQ_TYPE_EDGE_FALLING>;
+            vbus-supply = <&usb_otg_vbus>;
+
+            port {
+                endpoint {
+                    remote-endpoint = <&usb3_role_switch>;
+                };
+            };
+        };
+    };
