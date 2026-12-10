@@ -148,6 +148,14 @@ struct drm_panel_funcs {
 	 * Allows panels to create panels-specific debugfs files.
 	 */
 	void (*debugfs_init)(struct drm_panel *panel, struct dentry *root);
+
+	/**
+	 * @display_on:
+	 *
+	 * Turn on display emission after the first frame has been written
+	 * to panel GRAM. Optional.
+	 */
+	int (*display_on)(struct drm_panel *panel);
 };
 
 struct drm_panel_follower_funcs {
@@ -343,6 +351,14 @@ void drm_panel_enable(struct drm_panel *panel);
 void drm_panel_disable(struct drm_panel *panel);
 
 int drm_panel_get_modes(struct drm_panel *panel, struct drm_connector *connector);
+
+static inline int drm_panel_display_on(struct drm_panel *panel)
+{
+	if (!panel || !panel->funcs || !panel->funcs->display_on)
+		return 0;
+
+	return panel->funcs->display_on(panel);
+}
 
 #if defined(CONFIG_OF) && IS_ENABLED(CONFIG_DRM_PANEL)
 struct drm_panel *of_drm_find_panel(const struct device_node *np);
