@@ -149,6 +149,7 @@ static const struct msm_dsi_config sdm660_dsi_cfg = {
 	.num_regulators = ARRAY_SIZE(sdm660_dsi_regulators),
 	.bus_clk_names = dsi_sdm660_bus_clk_names,
 	.num_bus_clks = ARRAY_SIZE(dsi_sdm660_bus_clk_names),
+	.hs_timer_cmd_idle = true,
 	.io_start = {
 		{ 0xc994000, 0xc996000 },
 	},

@@ -47,6 +47,7 @@ struct msm_dsi_config {
 	int num_regulators;
 	const char * const *bus_clk_names;
 	const int num_bus_clks;
+	bool hs_timer_cmd_idle;	/* set the HS TX timer, wait for the command MDP */
 	const resource_size_t io_start[VARIANTS_MAX][DSI_MAX];
 };
 
