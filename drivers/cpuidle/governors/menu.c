@@ -16,6 +16,7 @@
 #include <linux/tick.h>
 #include <linux/sched/stat.h>
 #include <linux/math64.h>
+#include <linux/sched/clock.h>
 
 #include "gov.h"
 
@@ -235,6 +236,13 @@ static int menu_select(struct cpuidle_driver *drv, struct cpuidle_device *dev,
 		 * used going forward.
 		 */
 		menu_update_intervals(data, UINT_MAX);
+	}
+
+	if (drv->busy_hyst_us && !dev->states_usage[0].disable &&
+	    local_clock() - per_cpu(cpuidle_busy_end_ns, dev->cpu) <
+	    (u64)drv->busy_hyst_us * NSEC_PER_USEC) {
+		*stop_tick = false;
+		return 0;
 	}
 
 	/* Find the shortest expected idle interval. */

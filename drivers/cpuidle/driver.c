@@ -277,6 +277,9 @@ int cpuidle_register_driver(struct cpuidle_driver *drv)
 	ret = __cpuidle_register_driver(drv);
 	spin_unlock(&cpuidle_driver_lock);
 
+	if (!ret && drv->busy_hyst_us)
+		static_branch_enable(&cpuidle_busy_hyst);
+
 	if (!ret && !strlen(param_governor) && drv->governor &&
 	    (cpuidle_get_driver() == drv)) {
 		mutex_lock(&cpuidle_lock);

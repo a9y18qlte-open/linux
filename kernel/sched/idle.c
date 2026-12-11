@@ -270,6 +270,9 @@ exit_idle:
 		local_irq_enable();
 }
 
+DEFINE_PER_CPU(u64, cpuidle_busy_end_ns);
+DEFINE_STATIC_KEY_FALSE(cpuidle_busy_hyst);
+
 /*
  * Generic idle loop implementation
  *
@@ -303,6 +306,8 @@ static void do_idle(void)
 	 */
 
 	__current_set_polling();
+	if (static_branch_unlikely(&cpuidle_busy_hyst))
+		__this_cpu_write(cpuidle_busy_end_ns, local_clock());
 	tick_nohz_idle_enter();
 
 	while (!need_resched()) {

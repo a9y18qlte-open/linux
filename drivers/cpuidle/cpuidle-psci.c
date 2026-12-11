@@ -388,6 +388,10 @@ static int psci_idle_init_cpu(struct device *dev, int cpu)
 	strscpy(drv->states[0].name, "WFI");
 	strscpy(drv->states[0].desc, "ARM WFI");
 
+	/* Only measured on SDM660 */
+	if (of_machine_is_compatible("qcom,sdm660"))
+		drv->busy_hyst_us = 3000;
+
 	/*
 	 * If no DT idle states are detected (ret == 0) let the driver
 	 * initialization fail accordingly since there is no reason to

@@ -15,6 +15,7 @@
 #include <linux/list.h>
 #include <linux/hrtimer.h>
 #include <linux/context_tracking.h>
+#include <linux/jump_label.h>
 
 #define CPUIDLE_STATE_MAX	10
 #define CPUIDLE_NAME_LEN	16
@@ -115,6 +116,8 @@ struct cpuidle_device {
 
 DECLARE_PER_CPU(struct cpuidle_device *, cpuidle_devices);
 DECLARE_PER_CPU(struct cpuidle_device, cpuidle_dev);
+DECLARE_PER_CPU(u64, cpuidle_busy_end_ns);
+DECLARE_STATIC_KEY_FALSE(cpuidle_busy_hyst);
 
 static __always_inline void ct_cpuidle_enter(void)
 {
@@ -162,6 +165,9 @@ struct cpuidle_driver {
 
 	/* the driver handles the cpus in cpumask */
 	struct cpumask		*cpumask;
+
+	/* keep state 0 for this long after a task ran, 0 to turn it off */
+	unsigned int		busy_hyst_us;
 
 	/* preferred governor to switch at register time */
 	const char		*governor;
