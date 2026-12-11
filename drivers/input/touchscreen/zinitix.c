@@ -134,6 +134,7 @@
 
 #define CHIP_ON_DELAY				15 // ms
 #define FIRMWARE_ON_DELAY			40 // ms
+#define CHIP_OFF_DELAY				100 // ms
 
 struct point_coord {
 	__le16	x;
@@ -180,6 +181,7 @@ struct bt541_ts_data {
 	u16 firmware_version;
 	u16 regdata_version;
 	u16 icon_status_reg;
+	bool powered;
 };
 
 static int zinitix_read_data(struct i2c_client *client,
@@ -529,7 +531,7 @@ out:
 	return IRQ_HANDLED;
 }
 
-static int zinitix_start(struct bt541_ts_data *bt541)
+static int zinitix_power_up(struct bt541_ts_data *bt541)
 {
 	int error;
 
@@ -547,16 +549,38 @@ static int zinitix_start(struct bt541_ts_data *bt541)
 	if (error) {
 		dev_err(&bt541->client->dev,
 			"Error while sending power-on sequence: %d\n", error);
-		return error;
+		regulator_bulk_disable(ARRAY_SIZE(bt541->supplies),
+				       bt541->supplies);
+	}
+
+	return error;
+}
+
+static int zinitix_start(struct bt541_ts_data *bt541)
+{
+	int error;
+
+	if (bt541->powered)
+		return 0;
+
+	error = zinitix_power_up(bt541);
+	if (error) {
+		msleep(CHIP_OFF_DELAY);
+		error = zinitix_power_up(bt541);
+		if (error)
+			return error;
 	}
 
 	error = zinitix_init_touch(bt541);
 	if (error) {
 		dev_err(&bt541->client->dev,
 			"Error while configuring touch IC\n");
+		regulator_bulk_disable(ARRAY_SIZE(bt541->supplies),
+				       bt541->supplies);
 		return error;
 	}
 
+	bt541->powered = true;
 	enable_irq(bt541->client->irq);
 
 	return 0;
@@ -566,6 +590,9 @@ static int zinitix_stop(struct bt541_ts_data *bt541)
 {
 	int error;
 
+	if (!bt541->powered)
+		return 0;
+
 	disable_irq(bt541->client->irq);
 
 	error = regulator_bulk_disable(ARRAY_SIZE(bt541->supplies),
@@ -573,8 +600,11 @@ static int zinitix_stop(struct bt541_ts_data *bt541)
 	if (error) {
 		dev_err(&bt541->client->dev,
 			"Failed to disable regulators: %d\n", error);
+		enable_irq(bt541->client->irq);
 		return error;
 	}
+
+	bt541->powered = false;
 
 	return 0;
 }
