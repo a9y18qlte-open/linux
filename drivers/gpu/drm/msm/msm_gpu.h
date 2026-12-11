@@ -166,6 +166,9 @@ struct msm_gpu_devfreq {
 
 	/** @suspended: tracks if we're suspended */
 	bool suspended;
+
+	/** @polling_ms: Polling interval if the default does not fit, or 0 */
+	unsigned int polling_ms;
 };
 
 struct msm_gpu {

@@ -166,6 +166,8 @@ void msm_devfreq_init(struct msm_gpu *gpu)
 	}
 
 	msm_devfreq_profile.initial_freq = gpu->fast_rate;
+	if (df->polling_ms)
+		msm_devfreq_profile.polling_ms = df->polling_ms;
 
 	/*
 	 * Don't set the freq_table or max_state and let devfreq build the table

@@ -1939,6 +1939,10 @@ static struct msm_gpu *a5xx_gpu_init(struct drm_device *dev)
 		check_speed_bin(&pdev->dev);
 	}
 
+	/* Ramp up within a frame, only measured on this GPU */
+	if (config->info->revn == 512)
+		gpu->devfreq.polling_ms = 16;
+
 	nr_rings = 4;
 
 	if (config->info->revn == 510)
