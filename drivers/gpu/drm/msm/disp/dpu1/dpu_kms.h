@@ -89,6 +89,9 @@ struct dpu_kms {
 	struct platform_device *pdev;
 	bool rpm_enabled;
 
+	/* for changes that were only tested on the SDM660 */
+	bool is_sdm660;
+
 	struct clk_bulk_data *clocks;
 	size_t num_clocks;
 
