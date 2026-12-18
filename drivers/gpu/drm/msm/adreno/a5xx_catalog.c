@@ -56,10 +56,10 @@ static const struct adreno_info a5xx_gpus[] = {
 		.funcs = &a5xx_gpu_funcs,
 		.zapfw = "a508_zap.mdt",
 		.speedbins = ADRENO_SPEEDBINS(
-			{  0, 3}, /* default bin, same as 162 one */
-			{135, 1}, /* up to 647 MHz */
-			{146, 2}, /* up to 700 MHz */
-			{162, 3}, /* up to 775 MHz */
+			{ 0,   1 },
+			{ 162, 1 },
+			{ 146, 2 },
+			{ 135, 3 },
 		),
 	}, {
 		.chip_ids = ADRENO_CHIP_IDS(0x05000900),
@@ -77,13 +77,13 @@ static const struct adreno_info a5xx_gpus[] = {
 		/* Adreno 509 uses the same ZAP as 512 */
 		.zapfw = "a512_zap.mdt",
 		.speedbins = ADRENO_SPEEDBINS(
-			{  0, 6}, /* default bin, same as 157 one */
-			{ 78, 1}, /* up to 370 MHz */
-			{ 90, 2}, /* up to 430 MHz */
-			{122, 3}, /* up to 585 MHz */
-			{135, 4}, /* up to 647 MHz */
-			{146, 5}, /* up to 700 MHz */
-			{157, 6}, /* up to 750 MHz */
+			{ 0,   2 },
+			{ 157, 2 },
+			{ 146, 3 },
+			{ 135, 4 },
+			{ 122, 8 },
+			{ 90,  9 },
+			{ 78,  10 },
 		),
 	}, {
 		.chip_ids = ADRENO_CHIP_IDS(0x05010000),
@@ -115,13 +115,13 @@ static const struct adreno_info a5xx_gpus[] = {
 		.funcs = &a5xx_gpu_funcs,
 		.zapfw = "a512_zap.mdt",
 		.speedbins = ADRENO_SPEEDBINS(
-			{  0, 6}, /* default bin, same as 157 one */
-			{ 78, 1}, /* up to 370 MHz */
-			{ 90, 2}, /* up to 430 MHz */
-			{122, 3}, /* up to 585 MHz */
-			{135, 4}, /* up to 647 MHz */
-			{146, 5}, /* up to 700 MHz */
-			{157, 6}, /* up to 750 MHz */
+			{ 0,   2 },
+			{ 157, 2 },
+			{ 146, 3 },
+			{ 135, 4 },
+			{ 122, 8 },
+			{ 90,  9 },
+			{ 78,  10 },
 		),
 	}, {
 		.chip_ids = ADRENO_CHIP_IDS(
