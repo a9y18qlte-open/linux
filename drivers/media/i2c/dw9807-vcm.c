@@ -7,6 +7,7 @@
 #include <linux/iopoll.h>
 #include <linux/module.h>
 #include <linux/pm_runtime.h>
+#include <linux/property.h>
 #include <linux/regulator/consumer.h>
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-device.h>
@@ -45,10 +46,23 @@
  */
 #define DW9807_CTL_PD		0x01
 #define DW9808_CTL_RING_EN	0x02
-#define DW9808_MODE_VAL		0x61
-#define DW9808_RESONANCE_VAL	0x1f
+#define DW9808_MODE_AAC_SHIFT	5
+#define DW9808_MODE_PRESC_MASK	0x07
+#define DW9808_AAC_TIMING_MASK	0x3f
 
-#define MAX_RETRY		10
+/* Used where the firmware has no values for the lens */
+#define DW9808_AAC_MODE_DEFAULT		3
+#define DW9808_CLOCK_PRESC_DEFAULT	1
+#define DW9808_AAC_TIMING_DEFAULT	0x1f
+
+#define DW9808_PD_DELAY_US		1000
+
+/* A larger step, or a fast one near the bottom stop, can be heard */
+#define DW9808_RING_MAX_STEP		80
+#define DW9808_PARK_SLOW_THRESHOLD	200
+#define DW9808_PARK_SLOW_STEP		32
+
+#define MAX_RETRY		25
 
 struct dw9807_chip_info {
 	bool ring_mode;
@@ -63,6 +77,9 @@ struct dw9807_device {
 	struct v4l2_subdev sd;
 	u16 current_val;
 	bool ring_mode;
+	u8 mode_reg;
+	u8 resonance_reg;
+	u32 move_delay_us;
 	struct regulator *vdd;
 	struct regulator *vio;
 };
@@ -96,17 +113,18 @@ static int dw9807_i2c_check(struct i2c_client *client)
 	return status_result;
 }
 
-static int dw9808_setup_ring(struct i2c_client *client)
+static int dw9808_setup_ring(struct i2c_client *client,
+			     const struct dw9807_device *dw9807_dev)
 {
 	int ret;
 
 	ret = i2c_smbus_write_byte_data(client, DW9807_MODE_ADDR,
-					DW9808_MODE_VAL);
+					dw9807_dev->mode_reg);
 	if (ret)
 		return ret;
 
 	ret = i2c_smbus_write_byte_data(client, DW9807_RESONANCE_ADDR,
-					DW9808_RESONANCE_VAL);
+					dw9807_dev->resonance_reg);
 	if (ret)
 		return ret;
 	usleep_range(1000, 1100);
@@ -120,29 +138,39 @@ static int dw9808_setup_ring(struct i2c_client *client)
 	return 0;
 }
 
+static int dw9807_wait_idle(struct i2c_client *client)
+{
+	int val, ret;
+
+	ret = readx_poll_timeout(dw9807_i2c_check, client, val, val <= 0,
+				 DW9807_CTRL_DELAY_US,
+				 MAX_RETRY * DW9807_CTRL_DELAY_US);
+	if (ret || val < 0) {
+		if (ret)
+			dev_warn(&client->dev,
+				 "Cannot do the write operation because VCM is busy\n");
+
+		return ret ? -EBUSY : val;
+	}
+
+	return 0;
+}
+
 static int dw9807_set_dac(struct i2c_client *client, u16 data)
 {
 	const char tx_data[3] = {
 		DW9807_MSB_ADDR, ((data >> 8) & 0x03), (data & 0xff)
 	};
-	int val, ret;
+	int ret;
 
 	/*
 	 * According to the datasheet, need to check the bus status before we
 	 * write VCM position. This ensure that we really write the value
 	 * into the register
 	 */
-	ret = readx_poll_timeout(dw9807_i2c_check, client, val, val <= 0,
-			DW9807_CTRL_DELAY_US, MAX_RETRY * DW9807_CTRL_DELAY_US);
-
-	if (ret || val < 0) {
-		if (ret) {
-			dev_warn(&client->dev,
-				"Cannot do the write operation because VCM is busy\n");
-		}
-
-		return ret ? -EBUSY : val;
-	}
+	ret = dw9807_wait_idle(client);
+	if (ret)
+		return ret;
 
 	/* Write VCM position to registers */
 	ret = i2c_master_send(client, tx_data, sizeof(tx_data));
@@ -156,6 +184,98 @@ static int dw9807_set_dac(struct i2c_client *client, u16 data)
 	return 0;
 }
 
+static u32 dw9808_calc_move_delay(u32 aac_mode, u32 clock_presc, u32 aac_timing)
+{
+	u32 ot_mult;
+	u32 div_rate;
+	u32 tvib_us;
+
+	switch (aac_mode & 0x07) {
+	case 1:
+		ot_mult = 48;
+		break;
+	case 2:
+		ot_mult = 70;
+		break;
+	case 3:
+		ot_mult = 75;
+		break;
+	case 4:
+		ot_mult = 92;
+		break;
+	case 5:
+		ot_mult = 113;
+		break;
+	default:
+		ot_mult = 70;
+		break;
+	}
+
+	switch (clock_presc & DW9808_MODE_PRESC_MASK) {
+	case 0:
+		div_rate = 200;
+		break;
+	case 1:
+		div_rate = 100;
+		break;
+	case 2:
+		div_rate = 50;
+		break;
+	case 3:
+		div_rate = 25;
+		break;
+	case 4:
+		div_rate = 800;
+		break;
+	case 5:
+		div_rate = 400;
+		break;
+	default:
+		div_rate = 100;
+		break;
+	}
+
+	tvib_us = (63 + (aac_timing & DW9808_AAC_TIMING_MASK)) * div_rate;
+	return tvib_us * ot_mult / 100;
+}
+
+static int dw9808_ramp_ring(struct i2c_client *client,
+			    const struct dw9807_device *dev_vcm,
+			    u16 from, u16 to, bool settle_final, u16 *last_pos)
+{
+	int pos = from;
+	int target = to;
+	int ret;
+
+	while (pos != target) {
+		if (pos < target) {
+			int step = pos < DW9808_PARK_SLOW_THRESHOLD ?
+				   DW9808_PARK_SLOW_STEP : DW9808_RING_MAX_STEP;
+			pos = min(pos + step, target);
+		} else if (pos <= DW9808_PARK_SLOW_THRESHOLD) {
+			pos = max(pos - DW9808_PARK_SLOW_STEP, target);
+		} else {
+			int next = max(pos - DW9808_RING_MAX_STEP, target);
+
+			if (next < DW9808_PARK_SLOW_THRESHOLD &&
+			    target < DW9808_PARK_SLOW_THRESHOLD)
+				next = DW9808_PARK_SLOW_THRESHOLD;
+			pos = next;
+		}
+
+		ret = dw9807_set_dac(client, pos);
+		if (ret)
+			return ret;
+		if (last_pos)
+			*last_pos = pos;
+		if (pos != target || settle_final)
+			usleep_range(dev_vcm->move_delay_us,
+				     dev_vcm->move_delay_us + 500);
+	}
+
+	return settle_final ? dw9807_wait_idle(client) : 0;
+}
+
 static int dw9807_set_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct dw9807_device *dev_vcm = container_of(ctrl->handler,
@@ -163,6 +283,7 @@ static int dw9807_set_ctrl(struct v4l2_ctrl *ctrl)
 
 	if (ctrl->id == V4L2_CID_FOCUS_ABSOLUTE) {
 		struct i2c_client *client = v4l2_get_subdevdata(&dev_vcm->sd);
+		u16 prev_val = dev_vcm->current_val;
 		int pm, ret;
 
 		dev_vcm->current_val = ctrl->val;
@@ -172,7 +293,17 @@ static int dw9807_set_ctrl(struct v4l2_ctrl *ctrl)
 		if (!pm)
 			return 0;
 
-		ret = dw9807_set_dac(client, ctrl->val);
+		if (dev_vcm->ring_mode &&
+		    (abs(ctrl->val - prev_val) > DW9808_RING_MAX_STEP ||
+		     (!ctrl->val && prev_val))) {
+			/* The lens stays at the last step that worked */
+			dev_vcm->current_val = prev_val;
+			ret = dw9808_ramp_ring(client, dev_vcm, prev_val,
+					       ctrl->val, !ctrl->val,
+					       &dev_vcm->current_val);
+		} else {
+			ret = dw9807_set_dac(client, ctrl->val);
+		}
 
 		if (pm > 0)
 			pm_runtime_put(&client->dev);
@@ -247,12 +378,21 @@ static int dw9807_vcm_suspend(struct device *dev)
 	const char tx_data[2] = { DW9807_CTL_ADDR, 0x01 };
 	int ret, val;
 
-	for (val = dw9807_dev->current_val & ~(DW9807_CTRL_STEPS - 1);
-	     val >= 0; val -= DW9807_CTRL_STEPS) {
-		ret = dw9807_set_dac(client, val);
+	if (dw9807_dev->ring_mode) {
+		ret = dw9808_ramp_ring(client, dw9807_dev,
+				       dw9807_dev->current_val, 0, true, NULL);
 		if (ret)
 			dev_err_once(dev, "%s I2C failure: %d", __func__, ret);
-		usleep_range(DW9807_CTRL_DELAY_US, DW9807_CTRL_DELAY_US + 10);
+	} else {
+		for (val = dw9807_dev->current_val & ~(DW9807_CTRL_STEPS - 1);
+		     val >= 0; val -= DW9807_CTRL_STEPS) {
+			ret = dw9807_set_dac(client, val);
+			if (ret)
+				dev_err_once(dev, "%s I2C failure: %d",
+					     __func__, ret);
+			usleep_range(DW9807_CTRL_DELAY_US,
+				     DW9807_CTRL_DELAY_US + 10);
+		}
 	}
 
 	/*
@@ -262,6 +402,8 @@ static int dw9807_vcm_suspend(struct device *dev)
 	ret = i2c_master_send(client, tx_data, sizeof(tx_data));
 	if (ret < 0)
 		dev_err(&client->dev, "I2C write CTL fail ret = %d\n", ret);
+	if (dw9807_dev->ring_mode)
+		usleep_range(DW9808_PD_DELAY_US, DW9808_PD_DELAY_US + 100);
 
 	regulator_disable(dw9807_dev->vio);
 	regulator_disable(dw9807_dev->vdd);
@@ -299,6 +441,7 @@ static int dw9807_vcm_resume(struct device *dev)
 						DW9807_CTL_PD);
 		if (ret)
 			goto err_vio_off;
+		usleep_range(DW9808_PD_DELAY_US, DW9808_PD_DELAY_US + 100);
 	}
 
 	/* Power on */
@@ -310,11 +453,19 @@ static int dw9807_vcm_resume(struct device *dev)
 
 	if (dw9807_dev->ring_mode) {
 		usleep_range(5000, 5500);
-		ret = dw9808_setup_ring(client);
+		ret = dw9808_setup_ring(client, dw9807_dev);
 		if (ret) {
 			dev_err(dev, "ring mode setup failed: %d\n", ret);
 			goto err_power_down;
 		}
+
+		ret = dw9808_ramp_ring(client, dw9807_dev, 0,
+				       dw9807_dev->current_val, true, NULL);
+		if (ret)
+			dev_err_ratelimited(dev, "%s I2C failure: %d",
+					    __func__, ret);
+
+		return 0;
 	}
 
 	for (val = dw9807_dev->current_val % DW9807_CTRL_STEPS;
@@ -352,6 +503,24 @@ static bool dw9807_full_power(struct device *dev)
 	       (is_of_node(dev_fwnode(dev)) && !IS_ENABLED(CONFIG_PM));
 }
 
+static void dw9808_parse_ring(struct device *dev,
+			      struct dw9807_device *dw9807_dev)
+{
+	u32 aac_mode = DW9808_AAC_MODE_DEFAULT;
+	u32 clock_presc = DW9808_CLOCK_PRESC_DEFAULT;
+	u32 aac_timing = DW9808_AAC_TIMING_DEFAULT;
+
+	device_property_read_u32(dev, "dongwoon,aac-mode", &aac_mode);
+	device_property_read_u32(dev, "dongwoon,clock-presc", &clock_presc);
+	device_property_read_u32(dev, "dongwoon,aac-timing", &aac_timing);
+
+	dw9807_dev->mode_reg = (aac_mode & 0x07) << DW9808_MODE_AAC_SHIFT |
+			       (clock_presc & DW9808_MODE_PRESC_MASK);
+	dw9807_dev->resonance_reg = aac_timing & DW9808_AAC_TIMING_MASK;
+	dw9807_dev->move_delay_us =
+		dw9808_calc_move_delay(aac_mode, clock_presc, aac_timing);
+}
+
 static int dw9807_probe(struct i2c_client *client)
 {
 	const struct dw9807_chip_info *info;
@@ -365,6 +534,8 @@ static int dw9807_probe(struct i2c_client *client)
 
 	info = i2c_get_match_data(client);
 	dw9807_dev->ring_mode = info && info->ring_mode;
+	if (dw9807_dev->ring_mode)
+		dw9808_parse_ring(&client->dev, dw9807_dev);
 
 	dw9807_dev->vdd = devm_regulator_get(&client->dev, "vdd");
 	if (IS_ERR(dw9807_dev->vdd))
