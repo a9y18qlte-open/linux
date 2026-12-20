@@ -550,6 +550,22 @@ venc_encoder_cmd(struct file *file, void *fh, struct v4l2_encoder_cmd *cmd)
 		fdata.flags |= HFI_BUFFERFLAG_EOS;
 		fdata.device_addr = 0xdeadb000;
 
+		/* HFI 3xx firmware faults on an EOS buffer it can't map. */
+		if (IS_V3(inst->core)) {
+			if (!inst->eos_va)
+				inst->eos_va = dma_alloc_attrs(inst->core->dev,
+							       SZ_4K,
+							       &inst->eos_da,
+							       GFP_KERNEL,
+							       DMA_ATTR_NO_KERNEL_MAPPING);
+			if (!inst->eos_va) {
+				ret = -ENOMEM;
+				goto unlock;
+			}
+			fdata.alloc_len = SZ_4K;
+			fdata.device_addr = inst->eos_da;
+		}
+
 		ret = hfi_session_process_buf(inst, &fdata);
 
 		inst->enc_state = VENUS_ENC_STATE_DRAIN;
@@ -1539,6 +1555,9 @@ static int venc_close(struct file *file)
 	venc_pm_get(inst);
 	venus_close_common(inst, file);
 	inst->enc_state = VENUS_ENC_STATE_DEINIT;
+	if (inst->eos_va)
+		dma_free_attrs(inst->core->dev, SZ_4K, inst->eos_va,
+			       inst->eos_da, DMA_ATTR_NO_KERNEL_MAPPING);
 	venc_pm_put(inst, false);
 
 	kfree(inst);
