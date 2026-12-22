@@ -1065,6 +1065,7 @@ static int pkt_session_set_property_1x(struct hfi_session_set_property_pkt *pkt,
 		break;
 	}
 	case HFI_PROPERTY_PARAM_VENC_HDR10_PQ_SEI:
+	case HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8:
 		return -ENOTSUPP;
 
 	/* FOLLOWING PROPERTIES ARE NOT IMPLEMENTED IN CORE YET */
@@ -1172,6 +1173,13 @@ pkt_session_set_property_3xx(struct hfi_session_set_property_pkt *pkt,
 		intra->mode = in->mode;
 		intra->mbs = in->cir_mbs;
 		pkt->shdr.hdr.size += sizeof(u32) + sizeof(*intra);
+		break;
+	}
+	case HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8: {
+		struct hfi_h264_8x8_transform *in = pdata, *tm = prop_data;
+
+		tm->enable_type = in->enable_type;
+		pkt->shdr.hdr.size += sizeof(u32) + sizeof(*tm);
 		break;
 	}
 	case HFI_PROPERTY_PARAM_VDEC_CONTINUE_DATA_TRANSFER:
