@@ -1991,6 +1991,11 @@ static int qup_i2c_pm_resume_runtime(struct device *device)
 
 static int qup_i2c_suspend(struct device *device)
 {
+	struct qup_i2c_dev *qup = dev_get_drvdata(device);
+
+	/* A register access without clocks is fatal: refuse late transfers */
+	i2c_mark_adapter_suspended(&qup->adap);
+
 	if (!pm_runtime_suspended(device))
 		return qup_i2c_pm_suspend_runtime(device);
 	return 0;
@@ -1998,16 +2003,19 @@ static int qup_i2c_suspend(struct device *device)
 
 static int qup_i2c_resume(struct device *device)
 {
+	struct qup_i2c_dev *qup = dev_get_drvdata(device);
 	int ret;
 
-	if (pm_runtime_suspended(device))
-		return 0;
+	/* If the clocks were already off, leave them to runtime PM */
+	if (!pm_runtime_suspended(device)) {
+		ret = qup_i2c_pm_resume_runtime(device);
+		if (ret)
+			return ret;
 
-	ret = qup_i2c_pm_resume_runtime(device);
-	if (ret)
-		return ret;
+		pm_request_autosuspend(device);
+	}
 
-	pm_request_autosuspend(device);
+	i2c_mark_adapter_resumed(&qup->adap);
 	return 0;
 }
 
