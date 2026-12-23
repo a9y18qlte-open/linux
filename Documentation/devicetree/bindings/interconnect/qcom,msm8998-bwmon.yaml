@@ -24,6 +24,9 @@ properties:
     oneOf:
       - const: qcom,msm8998-bwmon       # BWMON v4
       - items:
+          - const: qcom,sdm660-cpu-bwmon
+          - const: qcom,msm8998-bwmon
+      - items:
           - enum:
               - qcom,eliza-cpu-bwmon
               - qcom,glymur-cpu-bwmon
@@ -100,7 +103,8 @@ allOf:
   - if:
       properties:
         compatible:
-          const: qcom,msm8998-bwmon
+          contains:
+            const: qcom,msm8998-bwmon
     then:
       properties:
         reg:
