@@ -5,6 +5,8 @@
  */
 #include <linux/module.h>
 #include <linux/netlink.h>
+#include <linux/of.h>
+#include <linux/pm_wakeup.h>
 #include <linux/qrtr.h>
 #include <linux/termios.h>	/* For TIOCINQ/OUTQ */
 #include <linux/spinlock.h>
@@ -14,6 +16,9 @@
 #include <net/sock.h>
 
 #include "qrtr.h"
+
+/* Time for userspace to take a message that ended system suspend */
+#define QRTR_WAKEUP_MS 200
 
 #define QRTR_PROTO_VER_1 1
 #define QRTR_PROTO_VER_2 3
@@ -142,6 +147,8 @@ struct qrtr_node {
 	struct sk_buff_head rx_queue;
 	struct list_head item;
 	struct delayed_work say_hello;
+
+	struct wakeup_source *ws;
 };
 
 /**
@@ -197,6 +204,7 @@ static void __qrtr_node_release(struct kref *kref)
 
 	cancel_delayed_work_sync(&node->say_hello);
 
+	wakeup_source_unregister(node->ws);
 	skb_queue_purge(&node->rx_queue);
 
 	/* Free tx flow counters */
@@ -574,6 +582,14 @@ int qrtr_endpoint_post(struct qrtr_endpoint *ep, const void *data, size_t len)
 			goto err;
 		}
 
+		/*
+		 * Messages for userspace, like an incoming call, have to end
+		 * system suspend. Those for the kernel include streams of
+		 * sensor samples nobody waits for while suspended.
+		 */
+		if (!ipc->sk.sk_kern_sock)
+			pm_wakeup_ws_event(node->ws, QRTR_WAKEUP_MS, true);
+
 		qrtr_port_put(ipc);
 	}
 
@@ -716,6 +732,13 @@ int qrtr_endpoint_register(struct qrtr_endpoint *ep, unsigned int nid)
 
 	xa_init(&node->qrtr_tx_flow);
 	mutex_init(&node->qrtr_tx_lock);
+
+	/*
+	 * Without it, messages just do not end system suspend. How often that
+	 * happens was only checked on SDM660.
+	 */
+	if (of_machine_is_compatible("qcom,sdm660"))
+		node->ws = wakeup_source_register(NULL, "qrtr");
 
 	qrtr_node_assign(node, nid);
 
