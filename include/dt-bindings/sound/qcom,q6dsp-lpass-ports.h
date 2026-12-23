@@ -208,6 +208,9 @@
 #define AIF_TDM_TX_11		202
 #define AIF_TDM_RX_12		203
 #define AIF_TDM_TX_12		204
+/* Keep the receive port even and the transmit port odd, as for SLIMBUS_0..6 */
+#define SLIMBUS_7_RX		206
+#define SLIMBUS_7_TX		207
 
 #define LPASS_CLK_ID_PRI_MI2S_IBIT	1
 #define LPASS_CLK_ID_PRI_MI2S_EBIT	2
