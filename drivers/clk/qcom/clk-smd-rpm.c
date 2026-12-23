@@ -183,11 +183,14 @@ struct rpm_smd_clk_desc {
 	const struct clk_smd_rpm ** const icc_clks;
 	size_t num_icc_clks;
 	bool scaling_before_handover;
+
+	/* Do not keep the handover votes in system sleep, they hold the XO */
+	bool no_sleep_handover;
 };
 
 static DEFINE_MUTEX(rpm_smd_clk_lock);
 
-static int clk_smd_rpm_handoff(const struct clk_smd_rpm *r)
+static int clk_smd_rpm_handoff(const struct clk_smd_rpm *r, bool no_sleep)
 {
 	int ret;
 	struct clk_smd_rpm_req req = {
@@ -201,6 +204,14 @@ static int clk_smd_rpm_handoff(const struct clk_smd_rpm *r)
 				 sizeof(req));
 	if (ret)
 		return ret;
+	/*
+	 * Nothing drops these votes for a clock that never gets a consumer. A
+	 * consumer that needs the clock during sleep votes for it when it
+	 * prepares the clock.
+	 */
+	if (no_sleep)
+		req.value = 0;
+
 	ret = qcom_rpm_smd_write(rpmcc_smd_rpm, QCOM_SMD_RPM_SLEEP_STATE,
 				 r->rpm_res_type, r->rpm_clk_id, &req,
 				 sizeof(req));
@@ -1103,6 +1114,7 @@ static const struct rpm_smd_clk_desc rpm_clk_sdm660 = {
 	.num_clks = ARRAY_SIZE(sdm660_clks),
 	.icc_clks = sdm660_icc_clks,
 	.num_icc_clks = ARRAY_SIZE(sdm660_icc_clks),
+	.no_sleep_handover = true,
 };
 
 static struct clk_smd_rpm *mdm9607_clks[] = {
@@ -1362,7 +1374,7 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 		if (!rpm_smd_clks[i])
 			continue;
 
-		ret = clk_smd_rpm_handoff(rpm_smd_clks[i]);
+		ret = clk_smd_rpm_handoff(rpm_smd_clks[i], desc->no_sleep_handover);
 		if (ret)
 			goto err;
 	}
@@ -1371,7 +1383,7 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 		if (!desc->icc_clks[i])
 			continue;
 
-		ret = clk_smd_rpm_handoff(desc->icc_clks[i]);
+		ret = clk_smd_rpm_handoff(desc->icc_clks[i], desc->no_sleep_handover);
 		if (ret)
 			goto err;
 	}
