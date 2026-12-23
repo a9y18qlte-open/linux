@@ -130,6 +130,8 @@ enum venus_fmt {
 	VENUS_FMT_XVID			= 13,
 };
 
+struct intbuf;
+
 struct venus_format {
 	u32 pixfmt;
 	unsigned int num_planes;
@@ -424,6 +426,8 @@ enum venus_inst_modes {
  * @xfer_func:	current xfer function
  * @codec_state:	current decoder API state (see DEC_STATE_)
  * @enc_state:		current encoder API state (see ENC_STATE_)
+ * @dec_probe:	output buffer for the time until the stream size is known on HFI 3xx
+ * @dec_probe_queued:	the firmware has @dec_probe
  * @reconf_wait:	wait queue for resolution change event
  * @subscriptions:	used to hold current events subscriptions
  * @buf_count:		used to count number of buffers (reqbuf(0))
@@ -497,6 +501,8 @@ struct venus_inst {
 	u8 xfer_func;
 	enum venus_dec_state codec_state;
 	enum venus_enc_state enc_state;
+	struct intbuf *dec_probe;
+	bool dec_probe_queued;
 	wait_queue_head_t reconf_wait;
 	unsigned int subscriptions;
 	int buf_count;
