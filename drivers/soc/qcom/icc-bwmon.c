@@ -131,6 +131,7 @@
 /* Quirks for specific BWMON types */
 #define BWMON_HAS_GLOBAL_IRQ			BIT(0)
 #define BWMON_NEEDS_FORCE_CLEAR			BIT(1)
+#define BWMON_STOP_IN_SLEEP			BIT(2)
 
 enum bwmon_fields {
 	/* Global region fields, keep them at the top */
@@ -704,15 +705,26 @@ static int bwmon_init_regmap(struct platform_device *pdev,
 			     struct icc_bwmon *bwmon)
 {
 	struct device *dev = &pdev->dev;
+	struct resource *res;
 	void __iomem *base;
 	struct regmap *map;
 	int ret;
 
 	/* Map the monitor base */
-	base = devm_platform_ioremap_resource(pdev, 0);
-	if (IS_ERR(base))
-		return dev_err_probe(dev, PTR_ERR(base),
-				     "failed to map bwmon registers\n");
+	if (bwmon->data->global_regmap_cfg) {
+		/* The BIMC interconnect provider owns the region around it */
+		res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+		if (!res)
+			return -EINVAL;
+		base = devm_ioremap(dev, res->start, resource_size(res));
+		if (!base)
+			return -ENOMEM;
+	} else {
+		base = devm_platform_ioremap_resource(pdev, 0);
+		if (IS_ERR(base))
+			return dev_err_probe(dev, PTR_ERR(base),
+					     "failed to map bwmon registers\n");
+	}
 
 	map = devm_regmap_init_mmio(dev, base, bwmon->data->regmap_cfg);
 	if (IS_ERR(map))
@@ -815,12 +827,43 @@ static void bwmon_remove(struct platform_device *pdev)
 	free_irq(bwmon->irq, bwmon);
 }
 
+static int bwmon_suspend(struct device *dev)
+{
+	struct icc_bwmon *bwmon = dev_get_drvdata(dev);
+
+	if (!(bwmon->data->quirks & BWMON_STOP_IN_SLEEP))
+		return 0;
+
+	disable_irq(bwmon->irq);
+	bwmon_disable(bwmon);
+
+	/* Nothing measures the traffic now, so do not hold a stale vote */
+	bwmon->current_kbps = 0;
+
+	return dev_pm_opp_set_opp(dev, NULL);
+}
+
+static int bwmon_resume(struct device *dev)
+{
+	struct icc_bwmon *bwmon = dev_get_drvdata(dev);
+
+	if (!(bwmon->data->quirks & BWMON_STOP_IN_SLEEP))
+		return 0;
+
+	bwmon_start(bwmon);
+	enable_irq(bwmon->irq);
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(bwmon_pm_ops, bwmon_suspend, bwmon_resume);
+
 static const struct icc_bwmon_data msm8998_bwmon_data = {
 	.sample_ms = 4,
 	.count_unit_kb = 1024,
 	.zone1_thres_count = 16,
 	.zone3_thres_count = 1,
-	.quirks = BWMON_HAS_GLOBAL_IRQ,
+	.quirks = BWMON_HAS_GLOBAL_IRQ | BWMON_STOP_IN_SLEEP,
 	.regmap_fields = msm8998_bwmon_reg_fields,
 	.regmap_cfg = &msm8998_bwmon_regmap_cfg,
 	.global_regmap_fields = msm8998_bwmon_global_reg_fields,
@@ -879,6 +922,7 @@ static struct platform_driver bwmon_driver = {
 	.driver = {
 		.name = "qcom-bwmon",
 		.of_match_table = bwmon_of_match,
+		.pm = pm_sleep_ptr(&bwmon_pm_ops),
 	},
 };
 module_platform_driver(bwmon_driver);
