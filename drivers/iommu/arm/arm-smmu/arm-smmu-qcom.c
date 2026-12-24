@@ -615,7 +615,7 @@ static int qcom_sdm845_smmu500_reset(struct arm_smmu_device *smmu)
 	return ret;
 }
 
-static int qcom_adreno_smmu_icc_init(struct arm_smmu_device *smmu)
+static int qcom_smmu_icc_init(struct arm_smmu_device *smmu)
 {
 	struct qcom_smmu *qsmmu = container_of(smmu, struct qcom_smmu, smmu);
 	int err;
@@ -634,7 +634,7 @@ static int qcom_adreno_smmu_icc_init(struct arm_smmu_device *smmu)
 			     "failed to get interconnect path\n");
 }
 
-static int qcom_adreno_smmu_runtime_resume(struct arm_smmu_device *smmu)
+static int qcom_smmu_icc_runtime_resume(struct arm_smmu_device *smmu)
 {
 	struct qcom_smmu *qsmmu = container_of(smmu, struct qcom_smmu, smmu);
 	int ret;
@@ -644,7 +644,7 @@ static int qcom_adreno_smmu_runtime_resume(struct arm_smmu_device *smmu)
 	return ret;
 }
 
-static int qcom_adreno_smmu_runtime_suspend(struct arm_smmu_device *smmu)
+static int qcom_smmu_icc_runtime_suspend(struct arm_smmu_device *smmu)
 {
 	struct qcom_smmu *qsmmu = container_of(smmu, struct qcom_smmu, smmu);
 	int ret;
@@ -695,8 +695,8 @@ static const struct arm_smmu_impl qcom_adreno_smmu_v2_impl = {
 	.alloc_context_bank = qcom_adreno_smmu_alloc_context_bank,
 	.write_sctlr = qcom_adreno_smmu_write_sctlr,
 	.tlb_sync = qcom_smmu_tlb_sync,
-	.runtime_resume = qcom_adreno_smmu_runtime_resume,
-	.runtime_suspend = qcom_adreno_smmu_runtime_suspend,
+	.runtime_resume = qcom_smmu_icc_runtime_resume,
+	.runtime_suspend = qcom_smmu_icc_runtime_suspend,
 	.context_fault_needs_threaded_irq = true,
 };
 
@@ -789,7 +789,7 @@ static const struct qcom_smmu_match_data qcom_smmu_500_impl0_data = {
 	.adreno_impl = &qcom_adreno_smmu_500_impl,
 	.cfg = &qcom_smmu_impl0_cfg,
 	.client_match = qcom_smmu_actlr_client_of_match,
-	.icc_init = qcom_adreno_smmu_icc_init,
+	.icc_init = qcom_smmu_icc_init,
 };
 
 /*
