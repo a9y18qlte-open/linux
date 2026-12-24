@@ -1193,7 +1193,6 @@ static int vdec_start_output(struct venus_inst *inst)
 	if (inst->codec_state != VENUS_DEC_STATE_DEINIT)
 		return -EINVAL;
 
-	venus_helper_init_instance(inst);
 	inst->sequence_out = 0;
 	inst->reconfig = false;
 	inst->next_buf_last = false;
@@ -1268,6 +1267,9 @@ static int vdec_start_streaming(struct vb2_queue *q, unsigned int count)
 	if (ret)
 		goto error;
 
+	/* Buffers can only leave the delayed list while both queues stream */
+	schedule_work(&inst->delayed_process_work);
+
 	mutex_unlock(&inst->lock);
 	return 0;
 
@@ -1282,6 +1284,8 @@ error:
 static void vdec_cancel_dst_buffers(struct venus_inst *inst)
 {
 	struct vb2_v4l2_buffer *buf;
+
+	venus_helper_cancel_delayed_bufs(inst);
 
 	while ((buf = v4l2_m2m_dst_buf_remove(inst->m2m_ctx)))
 		v4l2_m2m_buf_done(buf, VB2_BUF_STATE_ERROR);
