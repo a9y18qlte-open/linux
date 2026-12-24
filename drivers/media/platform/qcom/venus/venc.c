@@ -211,7 +211,7 @@ venc_try_fmt_common(struct venus_inst *inst, struct v4l2_format *f)
 	pixmp->num_planes = fmt->num_planes;
 	pixmp->flags = 0;
 
-	sizeimage = venus_helper_get_framesz(pixmp->pixelformat,
+	sizeimage = venus_helper_get_framesz(inst->core, pixmp->pixelformat,
 					     pixmp->width,
 					     pixmp->height);
 	pfmt[0].sizeimage = max(ALIGN(pfmt[0].sizeimage, SZ_4K), sizeimage);
@@ -1156,7 +1156,7 @@ static int venc_queue_setup(struct vb2_queue *q,
 		*num_buffers = max(*num_buffers, num);
 		inst->num_input_bufs = *num_buffers;
 
-		sizes[0] = venus_helper_get_framesz(inst->fmt_out->pixfmt,
+		sizes[0] = venus_helper_get_framesz(inst->core, inst->fmt_out->pixfmt,
 						    inst->out_width,
 						    inst->out_height);
 		inst->input_buf_size = sizes[0];
@@ -1165,7 +1165,7 @@ static int venc_queue_setup(struct vb2_queue *q,
 		*num_planes = inst->fmt_cap->num_planes;
 		*num_buffers = max(*num_buffers, min);
 		inst->num_output_bufs = *num_buffers;
-		sizes[0] = venus_helper_get_framesz(inst->fmt_cap->pixfmt,
+		sizes[0] = venus_helper_get_framesz(inst->core, inst->fmt_cap->pixfmt,
 						    inst->width,
 						    inst->height);
 		sizes[0] = max(sizes[0], inst->output_buf_size);

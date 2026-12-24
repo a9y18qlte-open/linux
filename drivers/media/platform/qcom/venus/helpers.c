@@ -1138,7 +1138,19 @@ u32 venus_helper_get_framesz_raw(u32 hfi_fmt, u32 width, u32 height)
 }
 EXPORT_SYMBOL_GPL(venus_helper_get_framesz_raw);
 
-u32 venus_helper_get_framesz(u32 v4l2_fmt, u32 width, u32 height)
+u32 venus_helper_get_raw_padding(struct venus_core *core, u32 hfi_fmt)
+{
+	/* The encoder of HFI 3xx ignores input buffers without the padding */
+	if (IS_V3(core) && (hfi_fmt == HFI_COLOR_FORMAT_NV12 ||
+			    hfi_fmt == HFI_COLOR_FORMAT_NV21))
+		return SZ_8K + SZ_4K;
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(venus_helper_get_raw_padding);
+
+u32 venus_helper_get_framesz(struct venus_core *core, u32 v4l2_fmt, u32 width,
+			     u32 height)
 {
 	u32 hfi_fmt, sz;
 	bool compressed;
@@ -1176,7 +1188,8 @@ u32 venus_helper_get_framesz(u32 v4l2_fmt, u32 width, u32 height)
 	if (!hfi_fmt)
 		return 0;
 
-	return venus_helper_get_framesz_raw(hfi_fmt, width, height);
+	return venus_helper_get_framesz_raw(hfi_fmt, width, height) +
+	       venus_helper_get_raw_padding(core, hfi_fmt);
 }
 EXPORT_SYMBOL_GPL(venus_helper_get_framesz);
 

@@ -221,7 +221,7 @@ vdec_try_fmt_common(struct venus_inst *inst, struct v4l2_format *f)
 	pixmp->num_planes = fmt->num_planes;
 	pixmp->flags = 0;
 
-	szimage = venus_helper_get_framesz(pixmp->pixelformat, pixmp->width,
+	szimage = venus_helper_get_framesz(inst->core, pixmp->pixelformat, pixmp->width,
 					   pixmp->height);
 
 	if (f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
@@ -386,7 +386,8 @@ static int vdec_s_fmt(struct file *file, void *fh, struct v4l2_format *f)
 	else if (f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
 		inst->fmt_cap = fmt;
 		inst->output2_buf_size =
-			venus_helper_get_framesz(pixfmt_cap, orig_pixmp.width, orig_pixmp.height);
+			venus_helper_get_framesz(inst->core, pixfmt_cap,
+						 orig_pixmp.width, orig_pixmp.height);
 	}
 
 	return 0;
@@ -800,9 +801,11 @@ static int vdec_output_conf(struct venus_inst *inst)
 		return ret;
 
 	inst->output_buf_size =
-			venus_helper_get_framesz_raw(out_fmt, width, height);
+			venus_helper_get_framesz_raw(out_fmt, width, height) +
+			venus_helper_get_raw_padding(core, out_fmt);
 	inst->output2_buf_size =
-			venus_helper_get_framesz_raw(out2_fmt, width, height);
+			venus_helper_get_framesz_raw(out2_fmt, width, height) +
+			venus_helper_get_raw_padding(core, out2_fmt);
 
 	if (is_ubwc_fmt(out_fmt)) {
 		inst->opb_buftype = HFI_BUFFER_OUTPUT2;
@@ -993,7 +996,7 @@ static int vdec_queue_setup(struct vb2_queue *q,
 	switch (q->type) {
 	case V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE:
 		*num_planes = inst->fmt_out->num_planes;
-		sizes[0] = venus_helper_get_framesz(inst->fmt_out->pixfmt,
+		sizes[0] = venus_helper_get_framesz(inst->core, inst->fmt_out->pixfmt,
 						    inst->out_width,
 						    inst->out_height);
 		sizes[0] = max(sizes[0], inst->input_buf_size);
@@ -1004,7 +1007,7 @@ static int vdec_queue_setup(struct vb2_queue *q,
 		break;
 	case V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE:
 		*num_planes = inst->fmt_cap->num_planes;
-		sizes[0] = venus_helper_get_framesz(inst->fmt_cap->pixfmt,
+		sizes[0] = venus_helper_get_framesz(inst->core, inst->fmt_cap->pixfmt,
 						    inst->width,
 						    inst->height);
 		inst->output_buf_size = sizes[0];
