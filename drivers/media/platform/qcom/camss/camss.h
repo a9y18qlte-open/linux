@@ -11,6 +11,7 @@
 #define QC_MSM_CAMSS_H
 
 #include <linux/device.h>
+#include <linux/mutex.h>
 #include <linux/types.h>
 #include <media/v4l2-async.h>
 #include <media/v4l2-device.h>
@@ -135,6 +136,7 @@ struct camss {
 	void __iomem *csid_wrapper_base;
 	void __iomem *top_base;
 	atomic_t ref_count;
+	struct mutex stream_lock;	/* start and stop of streams */
 	int genpd_num;
 	struct device *genpd;
 	struct device_link *genpd_link;
