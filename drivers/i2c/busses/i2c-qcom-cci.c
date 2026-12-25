@@ -7,6 +7,7 @@
 #include <linux/i2c.h>
 #include <linux/io.h>
 #include <linux/interrupt.h>
+#include <linux/ktime.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -70,6 +71,7 @@
 #define CCI_IRQ_STATUS_0_I2C_M1_ERROR		0x60ee6000
 
 #define CCI_TIMEOUT	(msecs_to_jiffies(100))
+#define CCI_IDLE_RESET_US	5000
 #define NUM_MASTERS	2
 #define NUM_QUEUES	2
 
@@ -118,6 +120,7 @@ struct cci_master {
 	u8 mode;
 	int status;
 	struct completion irq_complete;
+	ktime_t last_xfer;
 	struct cci *cci;
 };
 
@@ -137,6 +140,8 @@ struct cci {
 	struct clk_bulk_data *clocks;
 	int nclocks;
 	struct clk *cci_clk;
+	unsigned long reset_pending;
+	bool idle_reset;
 	struct cci_master master[NUM_MASTERS];
 };
 
@@ -144,16 +149,16 @@ static irqreturn_t cci_isr(int irq, void *dev)
 {
 	struct cci *cci = dev;
 	u32 val, reset = 0;
-	int ret = IRQ_NONE;
+	int i, ret = IRQ_NONE;
 
 	val = readl(cci->base + CCI_IRQ_STATUS_0);
 	writel(val, cci->base + CCI_IRQ_CLEAR_0);
 	writel(0x1, cci->base + CCI_IRQ_GLOBAL_CLEAR_CMD);
 
 	if (val & CCI_IRQ_STATUS_0_RST_DONE_ACK) {
-		complete(&cci->master[0].irq_complete);
-		if (cci->master[1].master)
-			complete(&cci->master[1].irq_complete);
+		for (i = 0; i < cci->data->num_masters; i++)
+			if (test_and_clear_bit(i, &cci->reset_pending))
+				complete(&cci->master[i].irq_complete);
 		ret = IRQ_HANDLED;
 	}
 
@@ -175,11 +180,13 @@ static irqreturn_t cci_isr(int irq, void *dev)
 
 	if (unlikely(val & CCI_IRQ_STATUS_0_I2C_M0_Q0Q1_HALT_ACK)) {
 		reset |= CCI_RESET_CMD_M0_MASK;
+		set_bit(0, &cci->reset_pending);
 		ret = IRQ_HANDLED;
 	}
 
 	if (unlikely(val & CCI_IRQ_STATUS_0_I2C_M1_Q0Q1_HALT_ACK)) {
 		reset |= CCI_RESET_CMD_M1_MASK;
+		set_bit(1, &cci->reset_pending);
 		ret = IRQ_HANDLED;
 	}
 
@@ -320,6 +327,40 @@ static const struct hw_params *cci_get_hw_params(struct cci *cci, int mode)
 	return NULL;
 }
 
+static int cci_init_master(struct cci *cci, u8 master)
+{
+	int mode = cci->master[master].mode;
+	const struct hw_params *hw;
+	u32 val;
+
+	if (!cci->master[master].cci)
+		return 0;
+
+	hw = cci_get_hw_params(cci, mode);
+	if (!hw) {
+		dev_err(cci->dev, "no timing for mode %d at CCI clock %lu Hz\n",
+			mode, clk_get_rate(cci->cci_clk));
+		return -EOPNOTSUPP;
+	}
+
+	val = hw->thigh << 16 | hw->tlow;
+	writel(val, cci->base + CCI_I2C_Mm_SCL_CTL(master));
+
+	val = hw->tsu_sto << 16 | hw->tsu_sta;
+	writel(val, cci->base + CCI_I2C_Mm_SDA_CTL_0(master));
+
+	val = hw->thd_dat << 16 | hw->thd_sta;
+	writel(val, cci->base + CCI_I2C_Mm_SDA_CTL_1(master));
+
+	val = hw->tbuf;
+	writel(val, cci->base + CCI_I2C_Mm_SDA_CTL_2(master));
+
+	val = CCI_I2C_MISC_CTL_SCL_STRETCH_EN | hw->trdhld << 4 | hw->tsp;
+	writel(val, cci->base + CCI_I2C_Mm_MISC_CTL(master));
+
+	return 0;
+}
+
 static int cci_init(struct cci *cci)
 {
 	u32 val = CCI_IRQ_MASK_0_I2C_M0_RD_DONE |
@@ -333,38 +374,14 @@ static int cci_init(struct cci *cci)
 			CCI_IRQ_MASK_0_I2C_M1_Q0Q1_HALT_ACK |
 			CCI_IRQ_MASK_0_I2C_M0_ERROR |
 			CCI_IRQ_MASK_0_I2C_M1_ERROR;
-	int i;
+	int i, ret;
 
 	writel(val, cci->base + CCI_IRQ_MASK_0);
 
 	for (i = 0; i < cci->data->num_masters; i++) {
-		int mode = cci->master[i].mode;
-		const struct hw_params *hw;
-
-		if (!cci->master[i].cci)
-			continue;
-
-		hw = cci_get_hw_params(cci, mode);
-		if (!hw) {
-			dev_err(cci->dev, "no timing for mode %d at CCI clock %lu Hz\n",
-				mode, clk_get_rate(cci->cci_clk));
-			return -EOPNOTSUPP;
-		}
-
-		val = hw->thigh << 16 | hw->tlow;
-		writel(val, cci->base + CCI_I2C_Mm_SCL_CTL(i));
-
-		val = hw->tsu_sto << 16 | hw->tsu_sta;
-		writel(val, cci->base + CCI_I2C_Mm_SDA_CTL_0(i));
-
-		val = hw->thd_dat << 16 | hw->thd_sta;
-		writel(val, cci->base + CCI_I2C_Mm_SDA_CTL_1(i));
-
-		val = hw->tbuf;
-		writel(val, cci->base + CCI_I2C_Mm_SDA_CTL_2(i));
-
-		val = CCI_I2C_MISC_CTL_SCL_STRETCH_EN | hw->trdhld << 4 | hw->tsp;
-		writel(val, cci->base + CCI_I2C_Mm_MISC_CTL(i));
+		ret = cci_init_master(cci, i);
+		if (ret)
+			return ret;
 	}
 
 	return 0;
@@ -377,6 +394,7 @@ static int cci_reset(struct cci *cci)
 	 * master[0].xxx for waiting on it.
 	 */
 	reinit_completion(&cci->master[0].irq_complete);
+	set_bit(0, &cci->reset_pending);
 	writel(CCI_RESET_CMD_MASK, cci->base + CCI_RESET_CMD);
 
 	if (!wait_for_completion_timeout(&cci->master[0].irq_complete,
@@ -386,6 +404,22 @@ static int cci_reset(struct cci *cci)
 	}
 
 	return cci_init(cci);
+}
+
+static int cci_reset_master(struct cci *cci, u8 master)
+{
+	reinit_completion(&cci->master[master].irq_complete);
+	set_bit(master, &cci->reset_pending);
+	writel(master ? CCI_RESET_CMD_M1_MASK : CCI_RESET_CMD_M0_MASK,
+	       cci->base + CCI_RESET_CMD);
+
+	if (!wait_for_completion_timeout(&cci->master[master].irq_complete,
+					 CCI_TIMEOUT)) {
+		dev_err(cci->dev, "master %d reset timeout\n", master);
+		return -ETIMEDOUT;
+	}
+
+	return cci_init_master(cci, master);
 }
 
 static int cci_run_queue(struct cci *cci, u8 master, u8 queue)
@@ -528,6 +562,13 @@ static int cci_xfer(struct i2c_adapter *adap, struct i2c_msg msgs[], int num)
 	if (ret < 0)
 		goto err;
 
+	if (cci->idle_reset &&
+	    ktime_us_delta(ktime_get(), cci_master->last_xfer) > CCI_IDLE_RESET_US) {
+		ret = cci_reset_master(cci, cci_master->master);
+		if (ret < 0)
+			goto err;
+	}
+
 	for (i = 0; i < num; i++) {
 		if (msgs[i].flags & I2C_M_RD)
 			ret = cci_i2c_read(cci, cci_master->master,
@@ -541,6 +582,8 @@ static int cci_xfer(struct i2c_adapter *adap, struct i2c_msg msgs[], int num)
 		if (ret < 0)
 			break;
 	}
+
+	cci_master->last_xfer = ktime_get();
 
 	if (!ret)
 		ret = num;
@@ -681,6 +724,9 @@ static int cci_probe(struct platform_device *pdev)
 	cci->data = device_get_match_data(dev);
 	if (!cci->data)
 		return -ENOENT;
+
+	/* Only seen on SDM660, which shares the compatible of MSM8996 */
+	cci->idle_reset = of_machine_is_compatible("qcom,sdm660");
 
 	for_each_available_child_of_node_scoped(dev->of_node, child) {
 		struct cci_master *master;
