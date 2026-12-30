@@ -583,6 +583,22 @@ config TC9564_PCI
 	  quirk causes the ranges property in the endpoint's devicetree
 	  node to be updated dynamically.
 
+config ET516
+	tristate "Egis ET516 fingerprint sensor behind a QSEE app"
+	depends on OF && PM_SLEEP
+	depends on QCOM_QSEECOM && QCOM_TZMEM
+	select FW_LOADER
+	help
+	  Say Y or M here for the Egis ET516 fingerprint sensor of
+	  Samsung Galaxy A9 (2018). The secure world owns the bus of the
+	  sensor. An app signed by Samsung, in the firmware of the phone,
+	  captures and matches the finger. This driver powers the sensor, loads
+	  the app and passes messages between the app and a program such as a
+	  login service.
+
+	  To compile this driver as a module, choose M here: the module will be
+	  called et516.
+
 source "drivers/misc/c2port/Kconfig"
 source "drivers/misc/eeprom/Kconfig"
 source "drivers/misc/cb710/Kconfig"
