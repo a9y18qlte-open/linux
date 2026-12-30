@@ -1419,6 +1419,23 @@
 		};
 	};
 
+	i2c-grip {
+		compatible = "i2c-gpio";
+		sda-gpios = <&tlmm 61 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 62 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		proximity@20 {
+			compatible = "abov,a96t326";
+			reg = <0x20>;
+			interrupts-extended = <&pm660l_gpios 5 IRQ_TYPE_LEVEL_LOW>;
+			vdd-supply = <&vreg_l18a_2p85>;
+			label = "grip";
+		};
+	};
+
 	tflash_en_reg: regulator-tflash {
 		compatible = "regulator-fixed";
 		regulator-name = "tflash-en";
