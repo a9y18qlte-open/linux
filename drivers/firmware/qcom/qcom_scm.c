@@ -94,6 +94,7 @@ enum qcom_scm_qseecom_result {
 	QSEECOM_RESULT_SUCCESS			= 0,
 	QSEECOM_RESULT_INCOMPLETE		= 1,
 	QSEECOM_RESULT_BLOCKED_ON_LISTENER	= 2,
+	QSEECOM_RESULT_CALLBACK_REQUEST		= 3,
 	QSEECOM_RESULT_FAILURE			= 0xFFFFFFFF,
 };
 
@@ -111,12 +112,25 @@ enum qcom_scm_qseecom_tz_owner {
 enum qcom_scm_qseecom_tz_svc {
 	QSEECOM_TZ_SVC_APP_ID_PLACEHOLDER	= 0,
 	QSEECOM_TZ_SVC_APP_MGR			= 1,
+	QSEECOM_TZ_SVC_LISTENER			= 2,
 	QSEECOM_TZ_SVC_INFO			= 6,
 };
 
 enum qcom_scm_qseecom_tz_cmd_app {
 	QSEECOM_TZ_CMD_APP_SEND			= 1,
 	QSEECOM_TZ_CMD_APP_LOOKUP		= 3,
+	QSEECOM_TZ_CMD_APP_SEND_SGL		= 6,
+};
+
+enum qcom_scm_qseecom_tz_cmd_app_mgr {
+	QSEECOM_TZ_CMD_APP_MGR_START		= 1,
+	QSEECOM_TZ_CMD_APP_MGR_SHUTDOWN		= 2,
+	QSEECOM_TZ_CMD_APP_MGR_REGION		= 5,
+	QSEECOM_TZ_CMD_APP_MGR_LOAD_LIBRARY	= 7,
+};
+
+enum qcom_scm_qseecom_tz_cmd_listener {
+	QSEECOM_TZ_CMD_LISTENER_RESPOND		= 5,
 };
 
 enum qcom_scm_qseecom_tz_cmd_info {
@@ -2219,6 +2233,215 @@ int qcom_scm_qseecom_app_send(u32 app_id, void *req, size_t req_size,
 	return 0;
 }
 EXPORT_SYMBOL_GPL(qcom_scm_qseecom_app_send);
+
+#define QSEECOM_LISTENER_TABLE_SIZE	32
+
+static bool qcom_scm_qseecom_region_set;
+static bool qcom_scm_qseecom_library_loaded;
+
+/*
+ * Call for apps that the kernel loads. Such an app may ask for a listener, a
+ * service that the host offers (for example secure storage). The secure world
+ * then suspends the call and accepts no other call until it has an answer.
+ * There are no listeners, so refuse each request and let the app go on.
+ */
+static int qcom_scm_qseecom_app_call(struct qcom_scm_desc *desc, u32 *app_id)
+{
+	struct qcom_scm_qseecom_resp res = {};
+	int ret;
+
+	void *table __free(qcom_tzmem) = qcom_tzmem_alloc(__scm->mempool,
+							  QSEECOM_LISTENER_TABLE_SIZE,
+							  GFP_KERNEL);
+	if (!table)
+		return -ENOMEM;
+
+	memset(table, 0, QSEECOM_LISTENER_TABLE_SIZE);
+	desc->allow_positive_status = true;
+
+	mutex_lock(&qcom_scm_qseecom_call_lock);
+	ret = __qcom_scm_qseecom_call(desc, &res);
+	while (!ret && res.result == QSEECOM_RESULT_INCOMPLETE) {
+		struct qcom_scm_desc answer = {
+			.owner = QSEECOM_TZ_OWNER_QSEE_OS,
+			.svc = QSEECOM_TZ_SVC_LISTENER,
+			.cmd = QSEECOM_TZ_CMD_LISTENER_RESPOND,
+			.arginfo = QCOM_SCM_ARGS(4, QCOM_SCM_VAL, QCOM_SCM_VAL,
+						 QCOM_SCM_RW, QCOM_SCM_VAL),
+			.args[0] = res.data,
+			.args[1] = QSEECOM_RESULT_FAILURE,
+			.args[2] = qcom_tzmem_to_phys(table),
+			.args[3] = QSEECOM_LISTENER_TABLE_SIZE,
+			.allow_positive_status = true,
+		};
+
+		dev_warn_ratelimited(__scm->dev, "qseecom: refused listener %#llx\n",
+				     res.data);
+		memset(&res, 0, sizeof(res));
+		ret = __qcom_scm_qseecom_call(&answer, &res);
+	}
+	mutex_unlock(&qcom_scm_qseecom_call_lock);
+
+	if (ret)
+		return ret;
+
+	switch (res.result) {
+	case QSEECOM_RESULT_SUCCESS:
+		break;
+	case QSEECOM_RESULT_BLOCKED_ON_LISTENER:
+	case QSEECOM_RESULT_CALLBACK_REQUEST:
+		dev_err(__scm->dev, "qseecom: call stopped with result %lld\n",
+			res.result);
+		return -EINPROGRESS;
+	default:
+		return -EIO;
+	}
+
+	if (app_id) {
+		if (res.resp_type != QSEECOM_SCM_RES_APP_ID || !res.data ||
+		    res.data > U32_MAX)
+			return -EPROTO;
+		*app_id = res.data;
+	}
+
+	return 0;
+}
+
+/**
+ * qcom_scm_qseecom_set_app_region() - Give the secure world memory for apps.
+ * @base: Start of the region.
+ * @size: Size of the region.
+ *
+ * Needed once before the first app is loaded. The kernel must never use this
+ * memory, not even after the client driver is gone. Further calls do nothing.
+ *
+ * Return: Zero on success, nonzero on failure.
+ */
+int qcom_scm_qseecom_set_app_region(phys_addr_t base, size_t size)
+{
+	struct qcom_scm_desc desc = {
+		.owner = QSEECOM_TZ_OWNER_QSEE_OS,
+		.svc = QSEECOM_TZ_SVC_APP_MGR,
+		.cmd = QSEECOM_TZ_CMD_APP_MGR_REGION,
+		.arginfo = QCOM_SCM_ARGS(2, QCOM_SCM_RW, QCOM_SCM_VAL),
+		.args[0] = base,
+		.args[1] = size,
+	};
+	int ret;
+
+	if (!__scm)
+		return -EPROBE_DEFER;
+	if (qcom_scm_qseecom_region_set)
+		return 0;
+
+	ret = qcom_scm_qseecom_app_call(&desc, NULL);
+	if (!ret)
+		qcom_scm_qseecom_region_set = true;
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_qseecom_set_app_region);
+
+/**
+ * qcom_scm_qseecom_load() - Load a signed app or the library that apps use.
+ * @image:         The metadata file followed by all segments (TZ memory).
+ * @metadata_size: Size of the metadata file.
+ * @size:          Size of everything in @image.
+ * @app_id:        The returned app ID, or NULL to load the common library.
+ *
+ * The secure world checks the signature and copies the image. The library can
+ * be loaded once per boot, further calls do nothing.
+ *
+ * Return: Zero on success, nonzero on failure. After -EINPROGRESS the secure
+ * world may still use @image, which must then never be freed.
+ */
+int qcom_scm_qseecom_load(void *image, size_t metadata_size, size_t size, u32 *app_id)
+{
+	struct qcom_scm_desc desc = {
+		.owner = QSEECOM_TZ_OWNER_QSEE_OS,
+		.svc = QSEECOM_TZ_SVC_APP_MGR,
+		.cmd = app_id ? QSEECOM_TZ_CMD_APP_MGR_START :
+				QSEECOM_TZ_CMD_APP_MGR_LOAD_LIBRARY,
+		.arginfo = QCOM_SCM_ARGS(3, QCOM_SCM_VAL, QCOM_SCM_VAL, QCOM_SCM_VAL),
+		.args[0] = metadata_size,
+		.args[1] = size,
+		.args[2] = qcom_tzmem_to_phys(image),
+	};
+	int ret;
+
+	if (!app_id && qcom_scm_qseecom_library_loaded)
+		return 0;
+
+	dma_wmb();
+	ret = qcom_scm_qseecom_app_call(&desc, app_id);
+	if (!ret && !app_id)
+		qcom_scm_qseecom_library_loaded = true;
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_qseecom_load);
+
+/**
+ * qcom_scm_qseecom_app_shutdown() - Unload an app.
+ * @app_id: ID that qcom_scm_qseecom_load() returned.
+ *
+ * Return: Zero on success, nonzero on failure.
+ */
+int qcom_scm_qseecom_app_shutdown(u32 app_id)
+{
+	struct qcom_scm_desc desc = {
+		.owner = QSEECOM_TZ_OWNER_QSEE_OS,
+		.svc = QSEECOM_TZ_SVC_APP_MGR,
+		.cmd = QSEECOM_TZ_CMD_APP_MGR_SHUTDOWN,
+		.arginfo = QCOM_SCM_ARGS(1, QCOM_SCM_VAL),
+		.args[0] = app_id,
+	};
+
+	return qcom_scm_qseecom_app_call(&desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_qseecom_app_shutdown);
+
+/**
+ * qcom_scm_qseecom_app_send_sgl() - Exchange a message with a 64-bit app.
+ * @app_id:   The ID of the target app.
+ * @req:      Request buffer (TZ memory).
+ * @req_size: Size of the request buffer.
+ * @rsp:      Response buffer (TZ memory).
+ * @rsp_size: Size of the response buffer.
+ * @sgl:      Table of further buffers (TZ memory), of
+ *            QCOM_SCM_QSEECOM_SGL_SIZE bytes. All zero for none.
+ *
+ * Return: Zero on success, nonzero on failure. After -EINPROGRESS the app may
+ * still use the buffers, which must then never be freed.
+ */
+int qcom_scm_qseecom_app_send_sgl(u32 app_id, void *req, size_t req_size,
+				  void *rsp, size_t rsp_size, void *sgl)
+{
+	struct qcom_scm_desc desc = {
+		.owner = QSEECOM_TZ_OWNER_TZ_APPS,
+		.svc = QSEECOM_TZ_SVC_APP_ID_PLACEHOLDER,
+		.cmd = QSEECOM_TZ_CMD_APP_SEND_SGL,
+		.arginfo = QCOM_SCM_ARGS(7, QCOM_SCM_VAL,
+					 QCOM_SCM_RW, QCOM_SCM_VAL,
+					 QCOM_SCM_RW, QCOM_SCM_VAL,
+					 QCOM_SCM_RW, QCOM_SCM_VAL),
+		.args[0] = app_id,
+		.args[1] = qcom_tzmem_to_phys(req),
+		.args[2] = req_size,
+		.args[3] = qcom_tzmem_to_phys(rsp),
+		.args[4] = rsp_size,
+		.args[5] = qcom_tzmem_to_phys(sgl),
+		.args[6] = QCOM_SCM_QSEECOM_SGL_SIZE,
+	};
+	int ret;
+
+	dma_wmb();
+	ret = qcom_scm_qseecom_app_call(&desc, NULL);
+	dma_rmb();
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_qseecom_app_send_sgl);
 
 /*
  * We do not yet support re-entrant calls via the qseecom interface. To prevent

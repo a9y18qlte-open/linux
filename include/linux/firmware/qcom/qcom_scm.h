@@ -138,11 +138,18 @@ int qcom_scm_shm_bridge_create(u64 pfn_and_ns_perm_flags,
 			       u64 ns_vmids, u64 *handle);
 int qcom_scm_shm_bridge_delete(u64 handle);
 
+#define QCOM_SCM_QSEECOM_SGL_SIZE	32
+
 #ifdef CONFIG_QCOM_QSEECOM
 
 int qcom_scm_qseecom_app_get_id(const char *app_name, u32 *app_id);
 int qcom_scm_qseecom_app_send(u32 app_id, void *req, size_t req_size,
 			      void *rsp, size_t rsp_size);
+int qcom_scm_qseecom_set_app_region(phys_addr_t base, size_t size);
+int qcom_scm_qseecom_load(void *image, size_t metadata_size, size_t size, u32 *app_id);
+int qcom_scm_qseecom_app_shutdown(u32 app_id);
+int qcom_scm_qseecom_app_send_sgl(u32 app_id, void *req, size_t req_size,
+				  void *rsp, size_t rsp_size, void *sgl);
 
 #else /* CONFIG_QCOM_QSEECOM */
 
