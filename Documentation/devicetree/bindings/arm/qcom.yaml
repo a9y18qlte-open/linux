@@ -995,6 +995,7 @@ properties:
               - xiaomi,lavender-tianma
               - xiaomi,platina
               - vsmart,active1
+              - samsung,a9y18qlte
           - const: qcom,sdm660
 
       - items:
