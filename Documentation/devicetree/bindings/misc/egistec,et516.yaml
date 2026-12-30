@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/misc/egistec,et516.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Egis ET516 fingerprint sensor behind a QSEE app
+
+maintainers:
+  - James Nguyen <tienthong2004@gmail.com>
+
+description:
+  Fingerprint sensor on an SPI bus that belongs to the Qualcomm Secure
+  Execution Environment (QSEE). A signed app there reads the sensor and matches
+  the finger. The operating system controls power, reset and the interrupt, and
+  loads the app.
+
+properties:
+  compatible:
+    const: egistec,et516
+
+  interrupts:
+    maxItems: 1
+
+  enable-gpios:
+    maxItems: 1
+    description: Switches the supply of the sensor.
+
+  reset-gpios:
+    maxItems: 1
+
+  pinctrl-0: true
+  pinctrl-1: true
+
+  pinctrl-names:
+    items:
+      - const: default
+      - const: sleep
+
+  memory-region:
+    maxItems: 1
+    description: Memory that QSEE uses for its apps.
+
+  firmware-name:
+    items:
+      - description: Metadata file of the fingerprint app
+      - description: Metadata file of the library that 64-bit apps use
+
+  wakeup-source: true
+
+required:
+  - compatible
+  - interrupts
+  - enable-gpios
+  - reset-gpios
+  - memory-region
+  - firmware-name
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    fingerprint {
+        compatible = "egistec,et516";
+        interrupts-extended = <&tlmm 13 IRQ_TYPE_LEVEL_LOW>;
+        enable-gpios = <&gpio_expander 6 GPIO_ACTIVE_HIGH>;
+        reset-gpios = <&gpio_expander 15 GPIO_ACTIVE_LOW>;
+        pinctrl-0 = <&fingerprint_active>;
+        pinctrl-1 = <&fingerprint_sleep>;
+        pinctrl-names = "default", "sleep";
+        memory-region = <&qsee_app_region>;
+        firmware-name = "ap/image/dualfp.mdt", "ap/image/cmnlib64.mdt";
+        wakeup-source;
+    };
