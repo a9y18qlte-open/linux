@@ -150,6 +150,15 @@ struct drm_panel_funcs {
 	void (*debugfs_init)(struct drm_panel *panel, struct dentry *root);
 
 	/**
+	 * @set_doze:
+	 *
+	 * Switch panel between normal mode and low-power Doze/AOD mode.
+	 *
+	 * This function is optional.
+	 */
+	int (*set_doze)(struct drm_panel *panel, bool doze);
+
+	/**
 	 * @display_on:
 	 *
 	 * Turn on display emission after the first frame has been written
@@ -186,6 +195,13 @@ struct drm_panel_follower_funcs {
 	 * Called before the panel and the backlight are disabled.
 	 */
 	int (*panel_disabling)(struct drm_panel_follower *follower);
+
+	/**
+	 * @panel_set_doze:
+	 *
+	 * Called when the panel switches between normal mode and Doze/AOD mode.
+	 */
+	int (*panel_set_doze)(struct drm_panel_follower *follower, bool doze);
 };
 
 struct drm_panel_follower {
@@ -351,6 +367,7 @@ void drm_panel_enable(struct drm_panel *panel);
 void drm_panel_disable(struct drm_panel *panel);
 
 int drm_panel_get_modes(struct drm_panel *panel, struct drm_connector *connector);
+int drm_panel_set_doze(struct drm_panel *panel, bool doze);
 
 static inline int drm_panel_display_on(struct drm_panel *panel)
 {
