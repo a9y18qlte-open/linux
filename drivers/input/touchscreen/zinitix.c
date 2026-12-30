@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+#include <drm/drm_panel.h>
 #include <linux/delay.h>
+#include <linux/device.h>
 #include <linux/i2c.h>
 #include <linux/input.h>
 #include <linux/input/mt.h>
@@ -10,6 +12,7 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/pm_wakeup.h>
 #include <linux/property.h>
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
@@ -21,6 +24,8 @@
 
 #define ZINITIX_IDLE_CMD			0x0004
 #define ZINITIX_SLEEP_CMD			0x0005
+#define ZINITIX_CMD_WAKEUP_SEQUENCE		0x000A
+#define ZINITIX_CMD_SLEEP_SEQUENCE		0x000B
 
 #define ZINITIX_CLEAR_INT_STATUS_CMD		0x0003
 #define ZINITIX_CALIBRATE_CMD			0x0006
@@ -75,6 +80,12 @@
 #define ZINITIX_BT4X4_ICON_STATUS_REG		0x00A0
 #define ZINITIX_BT5XX_ICON_STATUS_REG		0x00AA
 
+#define ZINITIX_SET_AOD_X_REG			0x00AB
+#define ZINITIX_SET_AOD_Y_REG			0x00AC
+#define ZINITIX_SET_AOD_W_REG			0x00AD
+#define ZINITIX_SET_AOD_H_REG			0x00AE
+#define ZINITIX_LPM_MODE_REG			0x00AF
+
 #define ZINITIX_POINT_COORD_REG			(ZINITIX_POINT_STATUS_REG + 2)
 
 #define ZINITIX_AFE_FREQUENCY			0x0100
@@ -110,7 +121,7 @@
 #define BIT_UP					BIT(3)
 #define BIT_PALM				BIT(4)
 #define BIT_PALM_REJECT				BIT(5)
-#define BIT_RESERVED_0				BIT(6)
+#define BIT_GESTURE				BIT(6)
 #define BIT_RESERVED_1				BIT(7)
 #define BIT_WEIGHT_CHANGE			BIT(8)
 #define BIT_PT_NO_CHANGE			BIT(9)
@@ -127,6 +138,8 @@
 #define SUB_BIT_UP				BIT(3)
 #define SUB_BIT_UPDATE				BIT(4)
 #define SUB_BIT_WAIT				BIT(5)
+
+#define BIT_EVENT_AOD				BIT(2)
 
 #define DEFAULT_TOUCH_POINT_MODE		2
 #define MAX_SUPPORTED_FINGER_NUM		5
@@ -181,7 +194,13 @@ struct bt541_ts_data {
 	u16 firmware_version;
 	u16 regdata_version;
 	u16 icon_status_reg;
+	bool in_lpm;
+	bool lpm_from_suspend;
+	bool irq_wake_enabled;
+	bool irq_held;
+	bool is_panel_follower;
 	bool powered;
+	struct drm_panel_follower panel_follower;
 };
 
 static int zinitix_read_data(struct i2c_client *client,
@@ -503,6 +522,36 @@ static irqreturn_t zinitix_ts_irq_handler(int irq, void *bt541_handler)
 		}
 	}
 
+	if (le16_to_cpu(touch_event.status) & BIT_GESTURE) {
+		__le16 lpm_reg = 0;
+
+		error = zinitix_read_data(bt541->client, ZINITIX_LPM_MODE_REG,
+					  &lpm_reg, sizeof(lpm_reg));
+		if (error) {
+			dev_err(&client->dev, "Failed to read LPM mode reg\n");
+			goto out;
+		}
+
+		dev_dbg(&client->dev, "LPM gesture status=0x%04x lpm=0x%04x\n",
+			le16_to_cpu(touch_event.status), le16_to_cpu(lpm_reg));
+
+		if (le16_to_cpu(lpm_reg) & BIT_EVENT_AOD) {
+			pm_wakeup_event(&client->dev, 500);
+			input_report_key(bt541->input_dev, KEY_WAKEUP, 1);
+			input_sync(bt541->input_dev);
+			input_report_key(bt541->input_dev, KEY_WAKEUP, 0);
+			input_sync(bt541->input_dev);
+		}
+		goto out;
+	}
+
+	if (bt541->in_lpm) {
+		dev_dbg_ratelimited(&client->dev,
+				    "IRQ in LPM: status=0x%04x\n",
+				    le16_to_cpu(touch_event.status));
+		goto out;
+	}
+
 	if (le16_to_cpu(touch_event.status) & BIT_ICON_EVENT) {
 		error = zinitix_read_data(bt541->client, bt541->icon_status_reg,
 					  &icon_events, sizeof(icon_events));
@@ -605,6 +654,7 @@ static int zinitix_stop(struct bt541_ts_data *bt541)
 	}
 
 	bt541->powered = false;
+	bt541->in_lpm = false;
 
 	return 0;
 }
@@ -653,6 +703,8 @@ static int zinitix_init_input_dev(struct bt541_ts_data *bt541)
 			input_set_capability(input_dev, EV_KEY, bt541->keycodes[i]);
 	}
 
+	if (device_property_read_bool(&bt541->client->dev, "wakeup-source"))
+		input_set_capability(input_dev, EV_KEY, KEY_WAKEUP);
 	input_set_capability(input_dev, EV_ABS, ABS_MT_POSITION_X);
 	input_set_capability(input_dev, EV_ABS, ABS_MT_POSITION_Y);
 	input_set_abs_params(input_dev, ABS_MT_WIDTH_MAJOR, 0, 255, 0, 0);
@@ -673,15 +725,10 @@ static int zinitix_init_input_dev(struct bt541_ts_data *bt541)
 		return error;
 	}
 
-	error = input_register_device(input_dev);
-	if (error) {
-		dev_err(&bt541->client->dev,
-			"Failed to register input device: %d", error);
-		return error;
-	}
-
 	return 0;
 }
+
+static const struct drm_panel_follower_funcs zinitix_panel_follower_funcs;
 
 static int zinitix_ts_probe(struct i2c_client *client)
 {
@@ -767,8 +814,167 @@ static int zinitix_ts_probe(struct i2c_client *client)
 		return -EINVAL;
 	}
 
+	if (device_property_read_bool(&client->dev, "wakeup-source"))
+		device_init_wakeup(&client->dev, true);
+
+	/*
+	 * This defers the probe until the panel is there. Registering the input
+	 * device can open it, which powers up the touchscreen, so do that last.
+	 */
+	if (drm_is_panel_follower(&client->dev)) {
+		bt541->panel_follower.funcs = &zinitix_panel_follower_funcs;
+		error = devm_drm_panel_add_follower(&client->dev,
+						    &bt541->panel_follower);
+		if (error)
+			return dev_err_probe(&client->dev, error,
+					     "Failed to register panel follower\n");
+		bt541->is_panel_follower = true;
+		dev_dbg(&client->dev, "Registered as drm_panel_follower\n");
+	}
+
+	error = input_register_device(bt541->input_dev);
+	if (error) {
+		dev_err(&client->dev,
+			"Failed to register input device: %d", error);
+		return error;
+	}
+
 	return 0;
 }
+
+/* Double-tap wake is on while the device may wake the system up */
+static bool zinitix_can_wake(struct bt541_ts_data *bt541)
+{
+	return device_may_wakeup(&bt541->client->dev);
+}
+
+static int zinitix_enter_lpm(struct bt541_ts_data *bt541)
+{
+	struct i2c_client *client = bt541->client;
+	int i, error;
+
+	error = zinitix_write_u16(client, ZINITIX_CMD_WAKEUP_SEQUENCE, 0x000A);
+	if (error)
+		return error;
+
+	zinitix_write_u16(client, ZINITIX_SET_AOD_W_REG, bt541->prop.max_x);
+	zinitix_write_u16(client, ZINITIX_SET_AOD_H_REG, bt541->prop.max_y);
+	zinitix_write_u16(client, ZINITIX_SET_AOD_X_REG, 0);
+	zinitix_write_u16(client, ZINITIX_SET_AOD_Y_REG, 0);
+
+	error = zinitix_write_u16(client, ZINITIX_LPM_MODE_REG, BIT_EVENT_AOD);
+	if (error)
+		return error;
+
+	error = zinitix_write_cmd(client, ZINITIX_SLEEP_CMD);
+	if (error)
+		return error;
+
+	for (i = 0; i < 2; i++) {
+		usleep_range(10000, 11000);
+		zinitix_write_cmd(client, ZINITIX_CLEAR_INT_STATUS_CMD);
+	}
+
+	zinitix_write_cmd(client, ZINITIX_CMD_SLEEP_SEQUENCE);
+	bt541->in_lpm = true;
+	dev_dbg(&client->dev, "Entered LPM (dt2w)\n");
+
+	return 0;
+}
+
+static int zinitix_exit_lpm(struct bt541_ts_data *bt541)
+{
+	struct i2c_client *client = bt541->client;
+	int error;
+
+	bt541->in_lpm = false;
+	bt541->lpm_from_suspend = false;
+	disable_irq(client->irq);
+
+	error = zinitix_send_power_on_sequence(bt541);
+	if (!error) {
+		zinitix_write_u16(client, ZINITIX_LPM_MODE_REG, 0);
+		zinitix_write_u16(client, ZINITIX_SET_AOD_W_REG, 0);
+		zinitix_write_u16(client, ZINITIX_SET_AOD_H_REG, 0);
+		zinitix_write_u16(client, ZINITIX_SET_AOD_X_REG, 0);
+		zinitix_write_u16(client, ZINITIX_SET_AOD_Y_REG, 0);
+		error = zinitix_init_touch(bt541);
+	}
+
+	enable_irq(client->irq);
+	return error;
+}
+
+static int zinitix_panel_prepared(struct drm_panel_follower *follower)
+{
+	struct bt541_ts_data *bt541 = container_of(follower, struct bt541_ts_data,
+						   panel_follower);
+	int ret = 0;
+
+	mutex_lock(&bt541->input_dev->mutex);
+	if (input_device_enabled(bt541->input_dev)) {
+		if (bt541->in_lpm)
+			ret = zinitix_exit_lpm(bt541);
+		else
+			ret = zinitix_start(bt541);
+	}
+	mutex_unlock(&bt541->input_dev->mutex);
+
+	return ret;
+}
+
+static int zinitix_panel_unpreparing(struct drm_panel_follower *follower)
+{
+	struct bt541_ts_data *bt541 = container_of(follower, struct bt541_ts_data,
+						   panel_follower);
+
+	mutex_lock(&bt541->input_dev->mutex);
+	if (input_device_enabled(bt541->input_dev)) {
+		if (zinitix_can_wake(bt541)) {
+			if (!bt541->in_lpm && zinitix_enter_lpm(bt541)) {
+				dev_warn(&bt541->client->dev,
+					 "Failed to enter LPM, stopping\n");
+				zinitix_stop(bt541);
+			}
+			bt541->lpm_from_suspend = false;
+		} else {
+			zinitix_stop(bt541);
+		}
+	}
+	mutex_unlock(&bt541->input_dev->mutex);
+
+	return 0;
+}
+
+static int zinitix_panel_set_doze(struct drm_panel_follower *follower, bool doze)
+{
+	struct bt541_ts_data *bt541 = container_of(follower, struct bt541_ts_data,
+						   panel_follower);
+	int ret = 0;
+
+	mutex_lock(&bt541->input_dev->mutex);
+	if (input_device_enabled(bt541->input_dev)) {
+		if (doze) {
+			if (zinitix_can_wake(bt541) && !bt541->in_lpm) {
+				if (zinitix_enter_lpm(bt541)) {
+					dev_warn(&bt541->client->dev,
+						 "Failed to enter LPM in doze\n");
+				}
+			}
+		} else if (bt541->in_lpm) {
+			ret = zinitix_exit_lpm(bt541);
+		}
+	}
+	mutex_unlock(&bt541->input_dev->mutex);
+
+	return ret;
+}
+
+static const struct drm_panel_follower_funcs zinitix_panel_follower_funcs = {
+	.panel_prepared = zinitix_panel_prepared,
+	.panel_unpreparing = zinitix_panel_unpreparing,
+	.panel_set_doze = zinitix_panel_set_doze,
+};
 
 static int zinitix_suspend(struct device *dev)
 {
@@ -777,8 +983,44 @@ static int zinitix_suspend(struct device *dev)
 
 	guard(mutex)(&bt541->input_dev->mutex);
 
-	if (input_device_enabled(bt541->input_dev))
-		zinitix_stop(bt541);
+	if (input_device_enabled(bt541->input_dev)) {
+		if (bt541->is_panel_follower) {
+			if (!bt541->in_lpm && zinitix_can_wake(bt541)) {
+				if (!zinitix_enter_lpm(bt541))
+					bt541->lpm_from_suspend = true;
+				else
+					dev_warn(dev, "Failed to enter LPM in suspend\n");
+			}
+			if (bt541->in_lpm && device_may_wakeup(dev) &&
+			    !bt541->irq_wake_enabled) {
+				enable_irq_wake(client->irq);
+				bt541->irq_wake_enabled = true;
+			}
+		} else if (zinitix_can_wake(bt541)) {
+			if (!zinitix_enter_lpm(bt541)) {
+				if (device_may_wakeup(dev) &&
+				    !bt541->irq_wake_enabled) {
+					enable_irq_wake(client->irq);
+					bt541->irq_wake_enabled = true;
+				}
+			} else {
+				dev_warn(dev, "Failed to enter LPM, stopping\n");
+				zinitix_stop(bt541);
+			}
+		} else {
+			zinitix_stop(bt541);
+		}
+
+		/*
+		 * The handler talks to the chip, and the bus sleeps from here
+		 * until after the interrupts are back. A wake interrupt still
+		 * ends suspend while disabled, and runs once we enable it.
+		 */
+		if (bt541->in_lpm) {
+			disable_irq(client->irq);
+			bt541->irq_held = true;
+		}
+	}
 
 	return 0;
 }
@@ -787,12 +1029,26 @@ static int zinitix_resume(struct device *dev)
 {
 	struct i2c_client *client = to_i2c_client(dev);
 	struct bt541_ts_data *bt541 = i2c_get_clientdata(client);
-	int error;
+	int error = 0;
 
 	guard(mutex)(&bt541->input_dev->mutex);
 
-	if (input_device_enabled(bt541->input_dev)) {
-		error = zinitix_start(bt541);
+	if (bt541->irq_wake_enabled) {
+		disable_irq_wake(client->irq);
+		bt541->irq_wake_enabled = false;
+	}
+
+	if (bt541->irq_held) {
+		bt541->irq_held = false;
+		enable_irq(client->irq);
+	}
+
+	if (input_device_enabled(bt541->input_dev) &&
+	    (!bt541->is_panel_follower || bt541->lpm_from_suspend)) {
+		if (bt541->in_lpm)
+			error = zinitix_exit_lpm(bt541);
+		else if (!bt541->is_panel_follower)
+			error = zinitix_start(bt541);
 		if (error)
 			return error;
 	}
