@@ -83,6 +83,16 @@
 			no-map;
 		};
 
+		qsee_app_region: qsee-app@86d00000 {
+			reg = <0x0 0x86d00000 0x0 0x2200000>;
+			no-map;
+		};
+
+		memory@88f00000 {
+			reg = <0x0 0x88f00000 0x0 0x600000>;
+			no-map;
+		};
+
 		ramoops@84d00000 {
 			compatible = "ramoops";
 			reg = <0x0 0x84d00000 0x0 0x100000>;
@@ -303,9 +313,27 @@
 	vdda-phy-dpdm-supply = <&vreg_l7b_3p125>;
 };
 
+&tz_mem {
+	reg = <0x0 0x86200000 0x0 0xb00000>;
+};
+
 &tlmm {
 	wakeup-parent = <&mpm>;
 	gpio-reserved-ranges = <8 4>;
+
+	fingerprint_active: fingerprint-active-state {
+		pins = "gpio13";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	fingerprint_sleep: fingerprint-sleep-state {
+		pins = "gpio13";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
 
 	/* LDO for the digital mics; the downstream driver sets it high at probe */
 	dmic-ldo-en-hog {
@@ -1417,6 +1445,20 @@
 			reset-gpios = <&tlmm 79 GPIO_ACTIVE_LOW>;
 			vcc-supply = <&vreg_l13a_1p8>;
 		};
+	};
+
+	/* The secure world owns the SPI bus of the sensor, BLSP1 QUP3 */
+	fingerprint {
+		compatible = "egistec,et516";
+		interrupts-extended = <&tlmm 13 IRQ_TYPE_LEVEL_LOW>;
+		enable-gpios = <&gpio_expander 6 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio_expander 15 GPIO_ACTIVE_LOW>;
+		pinctrl-0 = <&fingerprint_active>;
+		pinctrl-1 = <&fingerprint_sleep>;
+		pinctrl-names = "default", "sleep";
+		memory-region = <&qsee_app_region>;
+		firmware-name = "ap/image/dualfp.mdt", "ap/image/cmnlib64.mdt";
+		wakeup-source;
 	};
 
 	i2c-grip {
