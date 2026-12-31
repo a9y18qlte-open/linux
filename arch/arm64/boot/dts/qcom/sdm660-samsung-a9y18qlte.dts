@@ -565,6 +565,7 @@
 		touchscreen-size-x = <1080>;
 		touchscreen-size-y = <2220>;
 		panel = <&panel>;
+		wakeup-source;
 	};
 };
 
