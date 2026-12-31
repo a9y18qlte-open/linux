@@ -8,12 +8,21 @@
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
+#include <linux/psci.h>
 #include <linux/reboot.h>
 #include <linux/reboot-mode.h>
 #include <linux/regmap.h>
 #include <linux/spmi.h>
 
+#define PON_SW_RESET_S2_CTL		0x62
+#define PON_SW_RESET_S2_CTL2		0x63
+#define PON_SW_RESET_GO			0x64
 #define PON_SOFT_RB_SPARE		0x8f
+
+#define PON_S2_RESET_TYPE_MASK		GENMASK(3, 0)
+#define PON_S2_RESET_TYPE_WARM		0x1
+#define PON_S2_RESET_EN			BIT(7)
+#define PON_SW_RESET_GO_MAGIC		0xa5
 
 #define GEN1_REASON_SHIFT		2
 #define GEN2_REASON_SHIFT		1
@@ -42,6 +51,29 @@ static int qcom_pon_reboot_mode_write(struct reboot_mode_driver *reboot,
 		dev_err(pon->dev, "update reboot mode bits failed\n");
 
 	return ret;
+}
+
+static int qcom_pon_warm_restart(struct sys_off_data *data)
+{
+	struct qcom_pon *pon = data->cb_data;
+
+	if (reboot_mode != REBOOT_WARM && reboot_mode != REBOOT_SOFT)
+		return NOTIFY_DONE;
+
+	regmap_update_bits(pon->regmap, PON_SW_RESET_S2_CTL2,
+			   PON_S2_RESET_EN, 0);
+	/* The PMIC needs 10 sleep clock cycles to take the change */
+	udelay(500);
+	regmap_update_bits(pon->regmap, PON_SW_RESET_S2_CTL,
+			   PON_S2_RESET_TYPE_MASK, PON_S2_RESET_TYPE_WARM);
+	regmap_update_bits(pon->regmap, PON_SW_RESET_S2_CTL2,
+			   PON_S2_RESET_EN, PON_S2_RESET_EN);
+	regmap_write(pon->regmap, PON_SW_RESET_GO, PON_SW_RESET_GO_MAGIC);
+
+	/* The next handler restarts the system if this did not */
+	mdelay(1000);
+
+	return NOTIFY_DONE;
 }
 
 static int qcom_pon_probe(struct platform_device *pdev)
@@ -92,6 +124,16 @@ static int qcom_pon_probe(struct platform_device *pdev)
 			dev_err(&pdev->dev, "can't register reboot mode\n");
 			return error;
 		}
+	}
+
+	/* Leave warm restarts to the firmware where it supports them */
+	if (device_is_compatible(dev, "qcom,pm8998-pon") &&
+	    !psci_has_system_reset2_support()) {
+		error = devm_register_sys_off_handler(dev, SYS_OFF_MODE_RESTART,
+						      SYS_OFF_PRIO_HIGH,
+						      qcom_pon_warm_restart, pon);
+		if (error)
+			return error;
 	}
 
 	platform_set_drvdata(pdev, pon);
