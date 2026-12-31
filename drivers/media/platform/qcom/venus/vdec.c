@@ -1058,6 +1058,42 @@ static int vdec_verify_conf(struct venus_inst *inst)
 	return 0;
 }
 
+/*
+ * Stopping the capture queue must not drop the input of the client, but the
+ * firmware can only give back everything at once. Keep the input buffers it
+ * did not decode, and send them again when the capture queue starts.
+ */
+static int vdec_flush_hold_input(struct venus_inst *inst)
+{
+	unsigned int i;
+	int ret;
+
+	/* vdec_buf_done() checks this for the buffers that the flush returns */
+	WRITE_ONCE(inst->hold_input, IS_V3(inst->core));
+
+	ret = hfi_session_flush(inst, HFI_FLUSH_ALL, true);
+	if (ret) {
+		WRITE_ONCE(inst->hold_input, false);
+		return ret;
+	}
+
+	if (inst->hold_input)
+		for (i = 0; i < ARRAY_SIZE(inst->tss); i++)
+			inst->tss[i].used = false;
+
+	return 0;
+}
+
+static int vdec_resend_input(struct venus_inst *inst)
+{
+	if (!inst->hold_input)
+		return 0;
+
+	WRITE_ONCE(inst->hold_input, false);
+
+	return venus_helper_process_initial_out_bufs(inst);
+}
+
 static int vdec_start_capture(struct venus_inst *inst)
 {
 	int ret;
@@ -1072,7 +1108,7 @@ static int vdec_start_capture(struct venus_inst *inst)
 		venus_helper_queue_dpb_bufs(inst);
 		venus_helper_process_initial_cap_bufs(inst);
 		inst->streamon_cap = 1;
-		return 0;
+		return vdec_resend_input(inst);
 	}
 
 	if (inst->codec_state != VENUS_DEC_STATE_STOPPED)
@@ -1116,6 +1152,10 @@ reconfigure:
 		goto free_dpb_bufs;
 
 	ret = venus_helper_process_initial_cap_bufs(inst);
+	if (ret)
+		goto free_dpb_bufs;
+
+	ret = vdec_resend_input(inst);
 	if (ret)
 		goto free_dpb_bufs;
 
@@ -1296,7 +1336,7 @@ static int vdec_stop_capture(struct venus_inst *inst)
 
 	switch (inst->codec_state) {
 	case VENUS_DEC_STATE_DECODING:
-		ret = hfi_session_flush(inst, HFI_FLUSH_ALL, true);
+		ret = vdec_flush_hold_input(inst);
 		if (!ret)
 			inst->dec_probe_queued = false;
 		fallthrough;
@@ -1322,6 +1362,8 @@ static int vdec_stop_capture(struct venus_inst *inst)
 static int vdec_stop_output(struct venus_inst *inst)
 {
 	int ret = 0;
+
+	WRITE_ONCE(inst->hold_input, false);
 
 	switch (inst->codec_state) {
 	case VENUS_DEC_STATE_DECODING:
@@ -1491,6 +1533,10 @@ static void vdec_buf_done(struct venus_inst *inst, unsigned int buf_type,
 		type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
 	else
 		type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+
+	if (type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE &&
+	    READ_ONCE(inst->hold_input))
+		return;
 
 	vbuf = venus_helper_find_buf(inst, type, tag);
 	if (!vbuf) {

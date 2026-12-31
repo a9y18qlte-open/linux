@@ -1583,6 +1583,10 @@ void venus_helper_vb2_buf_queue(struct vb2_buffer *vb)
 
 	cache_payload(inst, vb);
 
+	/* Sent together with the held buffers when the capture queue starts */
+	if (inst->hold_input && V4L2_TYPE_IS_OUTPUT(vb->vb2_queue->type))
+		return;
+
 	if (inst->session_type == VIDC_SESSION_TYPE_ENC &&
 	    !(inst->streamon_out && inst->streamon_cap))
 		return;

@@ -434,6 +434,7 @@ enum venus_inst_modes {
  * @enc_state:		current encoder API state (see ENC_STATE_)
  * @dec_probe:	output buffer for the time until the stream size is known on HFI 3xx
  * @dec_probe_queued:	the firmware has @dec_probe
+ * @hold_input:	keep the decoder input until the capture queue starts again on HFI 3xx
  * @reconf_wait:	wait queue for resolution change event
  * @subscriptions:	used to hold current events subscriptions
  * @buf_count:		used to count number of buffers (reqbuf(0))
@@ -512,6 +513,7 @@ struct venus_inst {
 	enum venus_enc_state enc_state;
 	struct intbuf *dec_probe;
 	bool dec_probe_queued;
+	bool hold_input;
 	wait_queue_head_t reconf_wait;
 	unsigned int subscriptions;
 	int buf_count;
