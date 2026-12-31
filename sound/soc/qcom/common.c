@@ -339,9 +339,9 @@ static struct snd_soc_jack_pin qcom_headset_jack_pins[] = {
 	},
 };
 
-static int qcom_snd_headset_jack_init(struct snd_soc_card *card,
-				      struct snd_soc_jack *jack,
-				      bool *jack_setup)
+int qcom_snd_headset_jack_init(struct snd_soc_card *card,
+			       struct snd_soc_jack *jack,
+			       bool *jack_setup)
 {
 	int rval;
 
@@ -369,6 +369,7 @@ static int qcom_snd_headset_jack_init(struct snd_soc_card *card,
 
 	return 0;
 }
+EXPORT_SYMBOL_GPL(qcom_snd_headset_jack_init);
 
 int qcom_snd_headset_jack_setup(struct snd_soc_pcm_runtime *rtd,
 				struct snd_soc_jack *jack, bool *jack_setup)
