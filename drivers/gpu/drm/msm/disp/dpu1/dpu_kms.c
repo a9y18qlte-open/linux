@@ -1204,6 +1204,7 @@ static int dpu_kms_hw_init(struct msm_kms *kms)
 
 	dpu_kms = to_dpu_kms(kms);
 	dev = dpu_kms->dev;
+	kms->skip_off_suspend = dpu_kms->is_sdm660;
 
 	dev->mode_config.cursor_width = 512;
 	dev->mode_config.cursor_height = 512;

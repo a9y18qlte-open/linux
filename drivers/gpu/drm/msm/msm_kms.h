@@ -152,6 +152,9 @@ struct msm_kms {
 
 	struct msm_dp *dp[MSM_DP_CONTROLLER_COUNT];
 
+	/* Do not power up a display that is off to save its state in system suspend */
+	bool skip_off_suspend;
+
 	/* irq number to be passed on to msm_irq_install */
 	int irq;
 	bool irq_requested;
