@@ -19,6 +19,10 @@
 
 #define MI2S_BCLK_RATE		1536000
 
+/* SLIMbus channels of the Bluetooth call streams, as in the downstream kernel */
+#define BT_SCO_RX_CHANNEL	157
+#define BT_SCO_TX_CHANNEL	161
+
 struct sm8250_snd_data {
 	bool stream_prepared[AFE_PORT_MAX];
 	struct snd_soc_card *card;
@@ -28,6 +32,7 @@ struct sm8250_snd_data {
 	struct snd_soc_jack dp_jack;
 	bool jack_setup;
 	struct samsung_jack *samsung_jack;
+	bool bt_wideband;
 };
 
 static int sm8250_snd_init(struct snd_soc_pcm_runtime *rtd)
@@ -95,6 +100,18 @@ static int sm8250_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
 	struct snd_interval *channels = hw_param_interval(params,
 					SNDRV_PCM_HW_PARAM_CHANNELS);
 	struct snd_mask *fmt = hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT);
+	struct sm8250_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+
+	/* The headset picks narrow or wide band speech when the link opens */
+	if (cpu_dai->id == SLIMBUS_7_RX || cpu_dai->id == SLIMBUS_7_TX) {
+		rate->min = data->bt_wideband ? 16000 : 8000;
+		rate->max = rate->min;
+		channels->min = 1;
+		channels->max = 1;
+		snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S16_LE);
+		return 0;
+	}
 
 	rate->min = rate->max = 48000;
 	channels->min = channels->max = 2;
@@ -175,6 +192,29 @@ static int sm8250_snd_startup(struct snd_pcm_substream *substream)
 	return qcom_snd_sdw_startup(substream);
 }
 
+static int sm8250_snd_hw_params(struct snd_pcm_substream *substream,
+				struct snd_pcm_hw_params *params)
+{
+	static const unsigned int rx_ch = BT_SCO_RX_CHANNEL;
+	static const unsigned int tx_ch = BT_SCO_TX_CHANNEL;
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
+	int ret;
+
+	switch (cpu_dai->id) {
+	case SLIMBUS_7_RX:
+	case SLIMBUS_7_TX:
+		ret = snd_soc_dai_set_channel_map(cpu_dai, 1, &tx_ch, 1, &rx_ch);
+		if (ret)
+			return ret;
+
+		return snd_soc_dai_set_channel_map(codec_dai, 1, &tx_ch, 1, &rx_ch);
+	default:
+		return 0;
+	}
+}
+
 static int sm8250_snd_prepare(struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
@@ -229,8 +269,45 @@ out:
 static const struct snd_soc_ops sm8250_be_ops = {
 	.startup = sm8250_snd_startup,
 	.shutdown = sm8250_snd_shutdown,
+	.hw_params = sm8250_snd_hw_params,
 	.hw_free = sm8250_snd_hw_free,
 	.prepare = sm8250_snd_prepare,
+};
+
+static const char * const bt_sample_rate_text[] = { "KHZ_8", "KHZ_16" };
+static SOC_ENUM_SINGLE_EXT_DECL(bt_sample_rate, bt_sample_rate_text);
+
+static int bt_sample_rate_get(struct snd_kcontrol *kcontrol,
+			      struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
+	struct sm8250_snd_data *data = snd_soc_card_get_drvdata(card);
+
+	ucontrol->value.enumerated.item[0] = data->bt_wideband;
+
+	return 0;
+}
+
+static int bt_sample_rate_put(struct snd_kcontrol *kcontrol,
+			      struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_card *card = snd_kcontrol_chip(kcontrol);
+	struct sm8250_snd_data *data = snd_soc_card_get_drvdata(card);
+	unsigned int val = ucontrol->value.enumerated.item[0];
+
+	if (val >= ARRAY_SIZE(bt_sample_rate_text))
+		return -EINVAL;
+	if (val == data->bt_wideband)
+		return 0;
+
+	data->bt_wideband = val;
+
+	return 1;
+}
+
+static const struct snd_kcontrol_new sm8250_bt_sco_controls[] = {
+	SOC_ENUM_EXT("BT SampleRate", bt_sample_rate,
+		     bt_sample_rate_get, bt_sample_rate_put),
 };
 
 static void sm8250_add_be_ops(struct snd_soc_card *card)
@@ -244,6 +321,11 @@ static void sm8250_add_be_ops(struct snd_soc_card *card)
 			link->exit = sm8250_snd_exit;
 			link->be_hw_params_fixup = sm8250_be_hw_params_fixup;
 			link->ops = &sm8250_be_ops;
+
+			if (link->id == SLIMBUS_7_RX) {
+				card->controls = sm8250_bt_sco_controls;
+				card->num_controls = ARRAY_SIZE(sm8250_bt_sco_controls);
+			}
 		}
 	}
 }
