@@ -1587,6 +1587,12 @@ void venus_helper_vb2_buf_queue(struct vb2_buffer *vb)
 	if (inst->hold_input && V4L2_TYPE_IS_OUTPUT(vb->vb2_queue->type))
 		return;
 
+	/* Sent when the output queue starts after a seek */
+	if (inst->session_type == VIDC_SESSION_TYPE_DEC &&
+	    V4L2_TYPE_IS_CAPTURE(vb->vb2_queue->type) &&
+	    inst->codec_state == VENUS_DEC_STATE_SEEK && !inst->streamon_cap)
+		return;
+
 	if (inst->session_type == VIDC_SESSION_TYPE_ENC &&
 	    !(inst->streamon_out && inst->streamon_cap))
 		return;
