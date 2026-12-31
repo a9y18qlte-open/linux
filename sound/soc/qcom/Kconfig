@@ -206,6 +206,18 @@ config SND_SOC_SM8250
 	  SM8250 SoC-based systems.
 	  Say Y if you want to use audio device on this SoCs.
 
+config SND_SOC_QCOM_SAMSUNG_JACK
+	tristate "Headset jack detection of Samsung boards"
+	depends on SND_SOC_SM8250
+	depends on GPIOLIB && IIO
+	help
+	  Some Samsung phones, e.g. Samsung Galaxy A9 (2018) with SDM660, detect
+	  the headset with two GPIOs and an ADC channel instead of the codec.
+	  This adds the detection of the headset and its buttons to the sound
+	  card of these phones. Other boards do not use it.
+
+	  Say Y or M if you want to use a headset with such a phone.
+
 config SND_SOC_SC8280XP
 	tristate "SoC Machine driver for SC8280XP boards"
 	depends on QCOM_APR && SOUNDWIRE

@@ -13,6 +13,7 @@
 #include <linux/input-event-codes.h>
 #include "qdsp6/q6afe.h"
 #include "common.h"
+#include "samsung-jack.h"
 #include "usb_offload_utils.h"
 #include "sdw.h"
 
@@ -26,6 +27,7 @@ struct sm8250_snd_data {
 	bool usb_offload_jack_setup;
 	struct snd_soc_jack dp_jack;
 	bool jack_setup;
+	struct samsung_jack *samsung_jack;
 };
 
 static int sm8250_snd_init(struct snd_soc_pcm_runtime *rtd)
@@ -50,6 +52,11 @@ static int sm8250_snd_init(struct snd_soc_pcm_runtime *rtd)
 		snd_soc_limit_volume(rtd->card, "RX_RX2 Digital Volume", 84);
 		fallthrough;
 	default:
+		/* The codec must not touch a jack that is not wired to it */
+		if (data->samsung_jack)
+			return qcom_snd_headset_jack_init(rtd->card, &data->jack,
+							  &data->jack_setup);
+
 		return qcom_snd_wcd_jack_setup(rtd, &data->jack, &data->jack_setup);
 	}
 }
@@ -63,6 +70,21 @@ static void sm8250_snd_exit(struct snd_soc_pcm_runtime *rtd)
 		qcom_snd_usb_offload_jack_remove(rtd,
 						 &data->usb_offload_jack_setup);
 
+	if (data->samsung_jack) {
+		samsung_jack_stop(data->samsung_jack);
+		/* The jack goes away with the card, the next one is new */
+		data->jack_setup = false;
+	}
+}
+
+static int sm8250_samsung_jack_late_probe(struct snd_soc_card *card)
+{
+	struct sm8250_snd_data *data = snd_soc_card_get_drvdata(card);
+
+	if (!data->jack_setup)
+		return 0;
+
+	return samsung_jack_start(data->samsung_jack, card, &data->jack);
 }
 
 static int sm8250_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
@@ -249,6 +271,12 @@ static int sm8250_platform_probe(struct platform_device *pdev)
 	ret = qcom_snd_parse_of(card);
 	if (ret)
 		return ret;
+
+	data->samsung_jack = samsung_jack_parse_of(dev);
+	if (IS_ERR(data->samsung_jack))
+		return PTR_ERR(data->samsung_jack);
+	if (data->samsung_jack)
+		card->late_probe = sm8250_samsung_jack_late_probe;
 
 	card->driver_name = of_device_get_match_data(dev);
 	sm8250_add_be_ops(card);
