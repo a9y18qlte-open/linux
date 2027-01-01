@@ -746,6 +746,10 @@
 				reg = <0x150 0x60>;
 			};
 
+			apss_mpm: sram@1b8 {
+				reg = <0x1b8 0x48>;
+			};
+
 			mpss_master_stats: sram@1150 {
 				reg = <0x1150 0x60>;
 			};
