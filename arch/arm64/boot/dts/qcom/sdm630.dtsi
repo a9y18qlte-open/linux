@@ -10,6 +10,7 @@
 #include <dt-bindings/clock/qcom,mmcc-sdm660.h>
 #include <dt-bindings/clock/qcom,rpmcc.h>
 #include <dt-bindings/firmware/qcom,scm.h>
+#include <dt-bindings/interconnect/qcom,rpm-icc.h>
 #include <dt-bindings/interconnect/qcom,sdm660.h>
 #include <dt-bindings/power/qcom-rpmpd.h>
 #include <dt-bindings/gpio/gpio.h>
@@ -1064,7 +1065,7 @@
 		bimc: interconnect@1008000 {
 			compatible = "qcom,sdm660-bimc";
 			reg = <0x01008000 0x78000>;
-			#interconnect-cells = <1>;
+			#interconnect-cells = <2>;
 		};
 
 		cpu_bwmon: pmu@1008000 {
@@ -1072,7 +1073,8 @@
 			reg = <0x01008000 0x300>, <0x01001000 0x200>;
 			reg-names = "monitor", "global";
 			interrupts = <GIC_SPI 183 IRQ_TYPE_LEVEL_HIGH>;
-			interconnects = <&bimc MASTER_GNOC_BIMC &bimc SLAVE_EBI>;
+			interconnects = <&bimc MASTER_GNOC_BIMC RPM_ALWAYS_TAG
+					 &bimc SLAVE_EBI RPM_ALWAYS_TAG>;
 			operating-points-v2 = <&cpu_bwmon_opp_table>;
 			status = "disabled";
 
@@ -1640,7 +1642,8 @@
 			nvmem-cells = <&gpu_speed_bin>;
 			nvmem-cell-names = "speed_bin";
 
-			interconnects = <&bimc MASTER_OXILI &bimc SLAVE_EBI>;
+			interconnects = <&bimc MASTER_OXILI RPM_ALWAYS_TAG
+					 &bimc SLAVE_EBI RPM_ALWAYS_TAG>;
 			interconnect-names = "gfx-mem";
 
 			operating-points-v2 = <&gpu_sdm630_opp_table>;
@@ -2235,7 +2238,7 @@
 				      "vsync",
 				      "core";
 
-			interconnects = <&mnoc MASTER_MDP_P0 &bimc SLAVE_EBI>,
+			interconnects = <&mnoc MASTER_MDP_P0 &bimc SLAVE_EBI RPM_ALWAYS_TAG>,
 					<&gnoc MASTER_APSS_PROC &mnoc SLAVE_DISPLAY_CFG>;
 			interconnect-names = "mdp0-mem",
 					     "cpu-cfg";
@@ -2271,8 +2274,8 @@
 					      "core",
 					      "vsync";
 
-				interconnects = <&mnoc 2 &bimc 5>,
-						<&mnoc 3 &bimc 5>,
+				interconnects = <&mnoc 2 &bimc 5 RPM_ALWAYS_TAG>,
+						<&mnoc 3 &bimc 5 RPM_ALWAYS_TAG>,
 						<&gnoc 0 &mnoc 17>;
 				interconnect-names = "mdp0-mem",
 						     "mdp1-mem",
@@ -2795,7 +2798,7 @@
 				      "vfe1_stream",
 				      "vfe_ahb",
 				      "vfe_axi";
-			interconnects = <&mnoc 5 &bimc 5>;
+			interconnects = <&mnoc 5 &bimc 5 RPM_ALWAYS_TAG>;
 			interconnect-names = "vfe-mem";
 			iommus = <&mmss_smmu 0xc00>,
 				 <&mmss_smmu 0xc01>,
@@ -2860,7 +2863,7 @@
 				 <&mmcc THROTTLE_VIDEO_AXI_CLK>;
 			clock-names = "core", "iface", "bus", "bus_throttle";
 			interconnects = <&gnoc 0 &mnoc 13>,
-					<&mnoc 4 &bimc 5>;
+					<&mnoc 4 &bimc 5 RPM_ALWAYS_TAG>;
 			interconnect-names = "cpu-cfg", "video-mem";
 			interrupts = <GIC_SPI 287 IRQ_TYPE_LEVEL_HIGH>;
 			iommus = <&mmss_smmu 0x400>,
@@ -2984,7 +2987,7 @@
 			clocks = <&rpmcc RPM_SMD_IPA_CLK>;
 			clock-names = "core";
 
-			interconnects = <&a2noc MASTER_IPA &bimc SLAVE_EBI>,
+			interconnects = <&a2noc MASTER_IPA &bimc SLAVE_EBI RPM_ALWAYS_TAG>,
 					<&a2noc MASTER_IPA &snoc SLAVE_IMEM>,
 					<&gnoc MASTER_APSS_PROC &snoc SLAVE_IPA>;
 			interconnect-names = "memory", "imem", "config";
