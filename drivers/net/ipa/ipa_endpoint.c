@@ -2108,7 +2108,12 @@ int ipa_endpoint_suspend_one(struct ipa_endpoint *endpoint)
 		 * ipa_endpoint_disable_one().
 		 */
 		cancel_delayed_work_sync(&endpoint->replenish_work);
-		(void)ipa_endpoint_program_suspend(endpoint, true);
+		/* On IPA v2.x a suspended endpoint does not reliably wake
+		 * the AP when data arrives, and the modem can crash when it
+		 * starts a data call.  Pausing the channel is enough.
+		 */
+		if (endpoint->ipa->version > IPA_VERSION_2_6L)
+			(void)ipa_endpoint_program_suspend(endpoint, true);
 	}
 
 	ret = ipa_channel_suspend(gsi, endpoint->channel_id);
