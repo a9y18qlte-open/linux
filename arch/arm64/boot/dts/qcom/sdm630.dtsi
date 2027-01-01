@@ -2864,8 +2864,6 @@
 			 */
 			iommus = <&anoc2_smmu 0x19c0>;
 
-			dma-coherent;
-
 			status = "disabled";
 		};
 
@@ -2896,8 +2894,6 @@
 			iommus = <&anoc2_smmu 0x19c0>, <&anoc2_smmu 0x19c2>;
 
 			memory-region = <&ipa_sys_window>;
-
-			dma-coherent;
 
 			status = "disabled";
 		};
