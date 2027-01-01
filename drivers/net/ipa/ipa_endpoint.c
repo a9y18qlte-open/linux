@@ -1379,21 +1379,15 @@ static void ipa_endpoint_init_seq(struct ipa_endpoint *endpoint)
 int ipa_endpoint_skb_tx(struct ipa_endpoint *endpoint, struct sk_buff *skb)
 {
 	struct ipa_trans *trans;
-	u32 nr_frags;
 	int ret;
 
-	/* Make sure source endpoint's TLV FIFO has enough entries to
-	 * hold the linear portion of the skb and all its fragments.
-	 * If not, see if we can linearize it before giving up.
+	/* A transaction holds a single buffer, so the skb must be linear.
+	 * The rmnet driver sends fragment lists when it aggregates packets.
 	 */
-	nr_frags = skb_shinfo(skb)->nr_frags;
-	if (nr_frags > endpoint->skb_frag_max) {
-		if (skb_linearize(skb))
-			return -E2BIG;
-		nr_frags = 0;
-	}
+	if (skb_linearize(skb))
+		return -E2BIG;
 
-	trans = ipa_endpoint_trans_alloc(endpoint, 1 + nr_frags);
+	trans = ipa_endpoint_trans_alloc(endpoint, 1);
 	if (!trans)
 		return -EBUSY;
 
@@ -2207,14 +2201,10 @@ void ipa_endpoint_resume(struct ipa *ipa)
 
 static void ipa_endpoint_setup_one(struct ipa_endpoint *endpoint)
 {
-	struct ipa_dma *gsi = &endpoint->ipa->dma_subsys;
-	u32 channel_id = endpoint->channel_id;
-
 	/* Only AP endpoints get set up */
 	if (endpoint->ee_id != GSI_EE_AP)
 		return;
 
-	endpoint->skb_frag_max = gsi->channel[channel_id].trans_tre_max - 1;
 	if (!endpoint->toward_ipa) {
 		/* RX transactions require a single TRE, so the maximum
 		 * backlog is the same as the maximum outstanding TREs.
