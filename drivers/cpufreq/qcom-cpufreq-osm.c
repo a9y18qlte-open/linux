@@ -1246,7 +1246,7 @@ static int qcom_osm_probe(struct platform_device *pdev)
 	struct clk_hw_onecell_data *clk_data;
 	struct device *dev = &pdev->dev;
 	struct platform_device *pd_dev;
-	struct device_node *pd_node;
+	struct of_phandle_args pd_args;
 	struct device *cpu_dev;
 	struct clk *clk;
 	unsigned long enabled = 0;
@@ -1269,12 +1269,18 @@ static int qcom_osm_probe(struct platform_device *pdev)
 	 * The LUT is built from the corners of the CPRh power domain, so it
 	 * has to be bound first.
 	 */
-	pd_node = of_parse_phandle(cpu_dev->of_node, "power-domains", 0);
-	if (!pd_node)
-		return dev_err_probe(dev, -ENODEV, "CPU power domain not found\n");
+	i = of_property_match_string(cpu_dev->of_node, "power-domain-names",
+				     cprh_genpd_names[0]);
+	if (i < 0)
+		return dev_err_probe(dev, i, "CPU power domain not found\n");
 
-	pd_dev = of_find_device_by_node(pd_node);
-	of_node_put(pd_node);
+	ret = of_parse_phandle_with_args(cpu_dev->of_node, "power-domains",
+					 "#power-domain-cells", i, &pd_args);
+	if (ret)
+		return dev_err_probe(dev, ret, "CPU power domain not found\n");
+
+	pd_dev = of_find_device_by_node(pd_args.np);
+	of_node_put(pd_args.np);
 	bound = pd_dev && device_is_bound(&pd_dev->dev);
 	if (pd_dev)
 		put_device(&pd_dev->dev);
