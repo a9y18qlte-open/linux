@@ -468,6 +468,15 @@ void ipa_mem_deconfig(struct ipa *ipa)
 	ipa->zero_addr = 0;
 
 	if (ipa->system_hdr_size) {
+		/* The header table may share this buffer, so forget it there,
+		 * or ipa_table_exit() would free it again.
+		 */
+		if (ipa->hdr_table_virt == ipa->system_hdr_virt) {
+			ipa->hdr_table_virt = NULL;
+			ipa->hdr_table_addr = 0;
+			ipa->hdr_table_size = 0;
+		}
+
 		dma_free_coherent(dev, ipa->system_hdr_size,
 				  ipa->system_hdr_virt, ipa->system_hdr_addr);
 		ipa->system_hdr_size = 0;
