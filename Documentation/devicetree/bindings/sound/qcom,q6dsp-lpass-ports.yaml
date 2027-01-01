@@ -49,6 +49,13 @@ patternProperties:
           minimum: 0
           maximum: 3
 
+      qcom,afe-topology:
+        $ref: /schemas/types.yaml#/definitions/uint32
+        description:
+          ID of the topology that the DSP runs on this port, if it is not the
+          default one. It selects for example a speaker protection module in
+          the DSP firmware.
+
       qcom,tdm-sync-mode:
         $ref: /schemas/types.yaml#/definitions/uint32
         enum: [0, 1, 2]
