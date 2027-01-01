@@ -77,8 +77,12 @@ static int disable_clk(struct msm_gpu *gpu)
 	 * speed had to be non zero to avoid problems. On newer targets this
 	 * will be rounded down to zero anyway so it all works out.
 	 */
-	if (gpu->core_clk)
+	if (gpu->core_clk) {
 		dev_pm_opp_set_rate(&gpu->pdev->dev, 27000000);
+
+		/* The OPP of that rate still votes for DDR bandwidth, drop it */
+		dev_pm_opp_set_rate(&gpu->pdev->dev, 0);
+	}
 
 	if (gpu->rbbmtimer_clk)
 		clk_set_rate(gpu->rbbmtimer_clk, 0);
