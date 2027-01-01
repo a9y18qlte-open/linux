@@ -456,7 +456,9 @@ static void ipa_modem_crashed(struct ipa *ipa, bool crashed)
 	if (ret)
 		dev_err(dev, "error %d resetting exception endpoint\n", ret);
 
-	ipa_endpoint_modem_pause_all(ipa, false);
+	/* IPA v2.x RX endpoints stay suspended until their pipes are reset */
+	if (ipa->version > IPA_VERSION_2_6L)
+		ipa_endpoint_modem_pause_all(ipa, false);
 
 	ret = ipa_modem_stop(ipa);
 	if (ret)
@@ -468,6 +470,21 @@ static void ipa_modem_crashed(struct ipa *ipa, bool crashed)
 		dev_err(dev, "error %d zeroing modem memory regions\n", ret);
 
 out_power_put:
+	(void)pm_runtime_put_autosuspend(dev);
+}
+
+/* The modem has stopped, so nothing is using its pipes any more */
+static void ipa_modem_offline(struct ipa *ipa)
+{
+	struct device *dev = ipa->dev;
+	int ret;
+
+	ret = pm_runtime_get_sync(dev);
+	if (ret < 0)
+		dev_err(dev, "error %d getting power to reset pipes\n", ret);
+	else
+		ipa_endpoint_modem_pipe_reset_all(ipa);
+
 	(void)pm_runtime_put_autosuspend(dev);
 }
 
@@ -498,6 +515,8 @@ static int ipa_modem_notify(struct notifier_block *nb, unsigned long action,
 
 	case QCOM_SSR_AFTER_SHUTDOWN:
 		dev_info(dev, "received modem offline event\n");
+		if (ipa->setup_complete)
+			ipa_modem_offline(ipa);
 		break;
 
 	default:

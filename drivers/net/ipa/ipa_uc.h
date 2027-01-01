@@ -50,4 +50,18 @@ void ipa_uc_power(struct ipa *ipa);
  */
 void ipa_uc_panic_notifier(struct ipa *ipa);
 
+/**
+ * ipa_uc_pipe_reset() - Have the microcontroller reset a BAM pipe
+ * @ipa:	IPA pointer
+ * @endpoint_id: Endpoint (and BAM pipe) number
+ * @toward_ipa:	Whether the pipe carries data toward the IPA
+ *
+ * Only IPA v2.x uses BAM pipes.  The IPA must be powered.  Calls must be
+ * serialized by the caller.
+ *
+ * Return:	0 if successful (or if the microcontroller isn't loaded),
+ *		or a negative error code
+ */
+int ipa_uc_pipe_reset(struct ipa *ipa, u32 endpoint_id, bool toward_ipa);
+
 #endif /* _IPA_UC_H_ */

@@ -947,6 +947,7 @@ static int ipa_probe(struct platform_device *pdev)
 	mutex_init(&ipa->cmd_lock);
 	mutex_init(&ipa->uc_lock);
 	init_completion(&ipa->completion);
+	init_completion(&ipa->uc_completion);
 
 	ret = ipa_reg_init(ipa, pdev);
 	if (ret)

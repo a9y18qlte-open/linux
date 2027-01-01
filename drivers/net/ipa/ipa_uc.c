@@ -4,6 +4,9 @@
  * Copyright (C) 2018-2024 Linaro Ltd.
  */
 
+#include <linux/bitfield.h>
+#include <linux/bits.h>
+#include <linux/completion.h>
 #include <linux/delay.h>
 #include <linux/io.h>
 #include <linux/pm_runtime.h>
@@ -40,6 +43,17 @@
 
 /* Delay to allow a the microcontroller to save state when crashing */
 #define IPA_SEND_DELAY		100	/* microseconds */
+
+/* How long to wait for the microcontroller to complete a command */
+#define IPA_UC_COMMAND_TIMEOUT	1000	/* milliseconds */
+
+/* Command parameter for IPA_UC_COMMAND_RESET_PIPE */
+#define UC_RESET_PIPE_ID_FMASK		GENMASK(7, 0)
+#define UC_RESET_PIPE_PRODUCER_FMASK	GENMASK(15, 8)
+
+/* Response parameter for IPA_UC_RESPONSE_CMD_COMPLETED */
+#define UC_COMPLETED_COMMAND_FMASK	GENMASK(7, 0)
+#define UC_COMPLETED_STATUS_FMASK	GENMASK(15, 8)
 
 /**
  * union ipa_uc_mem_area - AP/microcontroller shared memory area
@@ -205,6 +219,9 @@ static void ipa_uc_response_hdlr(struct ipa *ipa)
 		dev_dbg(dev, "microcontroller ready; signalling QMI\n");
 		ipa_qmi_signal_uc_loaded(ipa);
 		break;
+	case IPA_UC_RESPONSE_CMD_COMPLETED:
+		complete(&ipa->uc_completion);
+		break;
 	default:
 		dev_warn(dev, "unsupported microcontroller response %u\n",
 			 response);
@@ -367,4 +384,35 @@ void ipa_uc_panic_notifier(struct ipa *ipa)
 
 	/* give uc enough time to save state */
 	udelay(IPA_SEND_DELAY);
+}
+
+/* Have the microcontroller reset a BAM pipe (IPA v2.x only) */
+int ipa_uc_pipe_reset(struct ipa *ipa, u32 endpoint_id, bool toward_ipa)
+{
+	unsigned long timeout = msecs_to_jiffies(IPA_UC_COMMAND_TIMEOUT);
+	u32 val;
+
+	if (!ipa->uc_loaded)
+		return 0;
+
+	/* The direction is from the point of view of the IPA hardware, which
+	 * is the producer on a pipe that carries data away from it.
+	 */
+	val = u32_encode_bits(endpoint_id, UC_RESET_PIPE_ID_FMASK);
+	val |= u32_encode_bits(!toward_ipa, UC_RESET_PIPE_PRODUCER_FMASK);
+
+	reinit_completion(&ipa->uc_completion);
+
+	send_uc_command(ipa, IPA_UC_COMMAND_RESET_PIPE, val);
+
+	if (!wait_for_completion_timeout(&ipa->uc_completion, timeout))
+		return -ETIMEDOUT;
+
+	val = le32_to_cpu(UC_FIELD(ipa, response_param));
+	if (u32_get_bits(val, UC_COMPLETED_COMMAND_FMASK) !=
+			IPA_UC_COMMAND_RESET_PIPE ||
+	    u32_get_bits(val, UC_COMPLETED_STATUS_FMASK))
+		return -EIO;
+
+	return 0;
 }

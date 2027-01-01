@@ -24,6 +24,7 @@
 #include "ipa_power.h"
 #include "ipa_reg.h"
 #include "ipa_table.h"
+#include "ipa_uc.h"
 #include "ipa_version.h"
 
 /* Hardware is told about receive buffers once a "batch" has been queued */
@@ -628,14 +629,14 @@ ipa_endpoint_program_suspend(struct ipa_endpoint *endpoint, bool enable)
  * on all modem TX endpoints.  Prior to IPA v4.2, endpoint DELAY mode is
  * used for TX endpoints; starting with IPA v4.2 we use GSI channel flow
  * control instead.
+ *
+ * IPA v2.x TX endpoints are left alone.  Delaying one could keep the IPA
+ * from reading the descriptor that unlocks a locked pipe, and the pipe must
+ * be empty before the microcontroller can reset it.
  */
 void ipa_endpoint_modem_pause_all(struct ipa *ipa, bool enable)
 {
 	u32 endpoint_id = 0;
-
-	/* Pausing is not supported on IPA v2.6L */
-	if (ipa->version <= IPA_VERSION_2_6L)
-		return;
 
 	while (endpoint_id < ipa->endpoint_count) {
 		struct ipa_endpoint *endpoint = &ipa->endpoint[endpoint_id++];
@@ -645,6 +646,8 @@ void ipa_endpoint_modem_pause_all(struct ipa *ipa, bool enable)
 
 		if (!endpoint->toward_ipa)
 			(void)ipa_endpoint_program_suspend(endpoint, enable);
+		else if (ipa->version <= IPA_VERSION_2_6L)
+			continue;
 		else if (ipa->version < IPA_VERSION_4_2)
 			ipa_endpoint_program_delay(endpoint, enable);
 		else
@@ -652,6 +655,53 @@ void ipa_endpoint_modem_pause_all(struct ipa *ipa, bool enable)
 						       endpoint->channel_id,
 						       enable);
 	}
+}
+
+/* On IPA v2.x the modem does not reset its own BAM pipes when it restarts,
+ * and its firmware asserts if it finds one that is still in use.  Once the
+ * modem has stopped, have the microcontroller reset them all.
+ */
+void ipa_endpoint_modem_pipe_reset_all(struct ipa *ipa)
+{
+	/* Decompression pipes, which only the modem uses on IPA v2.6L */
+	static const struct {
+		u8 endpoint_id;
+		bool toward_ipa;
+	} decomp[] = {
+		{ 11, true }, { 12, false }, { 13, true }, { 14, false },
+	};
+	u32 endpoint_id;
+	int ret;
+	u32 i;
+
+	if (ipa->version > IPA_VERSION_2_6L)
+		return;
+
+	for_each_set_bit(endpoint_id, ipa->defined, ipa->endpoint_count) {
+		struct ipa_endpoint *endpoint = &ipa->endpoint[endpoint_id];
+
+		if (endpoint->ee_id != GSI_EE_MODEM)
+			continue;
+
+		ret = ipa_uc_pipe_reset(ipa, endpoint_id, endpoint->toward_ipa);
+		if (ret)
+			dev_err(ipa->dev, "error %d resetting modem pipe %u\n",
+				ret, endpoint_id);
+	}
+
+	if (ipa->version == IPA_VERSION_2_6L) {
+		for (i = 0; i < ARRAY_SIZE(decomp); i++) {
+			ret = ipa_uc_pipe_reset(ipa, decomp[i].endpoint_id,
+						decomp[i].toward_ipa);
+			if (ret)
+				dev_err(ipa->dev,
+					"error %d resetting modem pipe %u\n",
+					ret, decomp[i].endpoint_id);
+		}
+	}
+
+	/* The RX endpoints were suspended before the modem stopped */
+	ipa_endpoint_modem_pause_all(ipa, false);
 }
 
 /* Reset all modem endpoints to use the default exception endpoint.  The
