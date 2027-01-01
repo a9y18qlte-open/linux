@@ -213,6 +213,11 @@ properties:
     description:
       phandle of the regulator that provides the supply voltage.
 
+  vio-supply:
+    description:
+      phandle of the regulator that provides the voltage of the I2C lines, if
+      it is not always on.
+
 required:
   - compatible
   - reg
