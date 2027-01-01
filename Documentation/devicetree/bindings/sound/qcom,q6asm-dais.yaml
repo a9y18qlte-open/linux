@@ -55,6 +55,11 @@ patternProperties:
         description:
           Compress offload dai.
 
+      qcom,low-latency:
+        type: boolean
+        description:
+          Use the low latency mode of the DSP for this dai.
+
     dependencies:
       is-compress-dai: [ direction ]
 
