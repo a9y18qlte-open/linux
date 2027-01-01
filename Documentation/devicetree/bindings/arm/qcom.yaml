@@ -1426,6 +1426,7 @@ allOf:
               - qcom,sdm630
               - qcom,sdm632
               - qcom,sdm636
+              - qcom,sdm660
               - qcom,sdm845
               - qcom,sdx55
               - qcom,sdx65
