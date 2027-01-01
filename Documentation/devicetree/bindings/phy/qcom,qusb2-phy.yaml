@@ -53,14 +53,14 @@ properties:
     items:
       - description: phy config clock
       - description: 19.2 MHz ref clk
-      - description: phy interface clock (Optional)
+      - description: phy interface clock or source of the ref clk (Optional)
 
   clock-names:
     minItems: 2
     items:
       - const: cfg_ahb
       - const: ref
-      - const: iface
+      - enum: [ iface, ref_src ]
 
   vdd-supply:
     description:
