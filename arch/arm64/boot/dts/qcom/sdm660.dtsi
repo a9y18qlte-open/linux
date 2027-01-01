@@ -58,54 +58,63 @@
 
 		opp-2457600000 {
 			opp-hz = /bits/ 64 <2457600000>;
+			opp-peak-kBps = <7215251>;
 			required-opps = <&cprh_opp7>;
 			opp-supported-hw = <0x1>;
 		};
 
 		opp-2208000000 {
 			opp-hz = /bits/ 64 <2208000000>;
+			opp-peak-kBps = <7215251>;
 			required-opps = <&cprh_opp7>;
 			opp-supported-hw = <0x2>;
 		};
 
 		opp-2150400000 {
 			opp-hz = /bits/ 64 <2150400000>;
+			opp-peak-kBps = <4067426>;
 			required-opps = <&cprh_opp6>;
 			opp-supported-hw = <0x3>;
 		};
 
 		opp-1958400000 {
 			opp-hz = /bits/ 64 <1958400000>;
+			opp-peak-kBps = <4067426>;
 			required-opps = <&cprh_opp5>;
 			opp-supported-hw = <0x13>;
 		};
 
 		opp-1804800000 {
 			opp-hz = /bits/ 64 <1804800000>;
+			opp-peak-kBps = <4067426>;
 			required-opps = <&cprh_opp5>;
 			opp-supported-hw = <0x8>;
 		};
 
 		opp-1747200000 {
 			opp-hz = /bits/ 64 <1747200000>;
+			opp-peak-kBps = <3071279>;
 			required-opps = <&cprh_opp4>;
 			opp-supported-hw = <0x1b>;
 		};
 
 		opp-1401600000 {
 			opp-hz = /bits/ 64 <1401600000>;
+			opp-peak-kBps = <2187329>;
 			required-opps = <&cprh_opp3>;
 			opp-supported-hw = <0x1b>;
 		};
 
 		opp-1113600000 {
 			opp-hz = /bits/ 64 <1113600000>;
+			opp-peak-kBps = <799014>;
 			required-opps = <&cprh_opp2>;
 			opp-supported-hw = <0x1b>;
 		};
 
 		opp-300000000 {
 			opp-hz = /bits/ 64 <300000000>;
+			opp-peak-kBps = <799014>;
 			required-opps = <&cprh_opp1>;
 			opp-supported-hw = <0x1b>;
 		};
@@ -117,54 +126,63 @@
 
 		opp-1843200000 {
 			opp-hz = /bits/ 64 <1843200000>;
+			opp-peak-kBps = <3071279>;
 			required-opps = <&cprh_opp8>;
 			opp-supported-hw = <0x13>;
 		};
 
 		opp-1747200000 {
 			opp-hz = /bits/ 64 <1747200000>;
+			opp-peak-kBps = <3071279>;
 			required-opps = <&cprh_opp7>;
 			opp-supported-hw = <0x13>;
 		};
 
 		opp-1612800000 {
 			opp-hz = /bits/ 64 <1612800000>;
+			opp-peak-kBps = <3071279>;
 			required-opps = <&cprh_opp7>;
 			opp-supported-hw = <0x8>;
 		};
 
 		opp-1536000000 {
 			opp-hz = /bits/ 64 <1536000000>;
+			opp-peak-kBps = <3071279>;
 			required-opps = <&cprh_opp6>;
 			opp-supported-hw = <0x1b>;
 		};
 
 		opp-1401600000 {
 			opp-hz = /bits/ 64 <1401600000>;
+			opp-peak-kBps = <1647312>;
 			required-opps = <&cprh_opp5>;
 			opp-supported-hw = <0x1b>;
 		};
 
 		opp-1113600000 {
 			opp-hz = /bits/ 64 <1113600000>;
+			opp-peak-kBps = <1647312>;
 			required-opps = <&cprh_opp4>;
 			opp-supported-hw = <0x1b>;
 		};
 
 		opp-902400000 {
 			opp-hz = /bits/ 64 <902400000>;
+			opp-peak-kBps = <1647312>;
 			required-opps = <&cprh_opp3>;
 			opp-supported-hw = <0x1b>;
 		};
 
 		opp-633600000 {
 			opp-hz = /bits/ 64 <633600000>;
+			opp-peak-kBps = <799014>;
 			required-opps = <&cprh_opp2>;
 			opp-supported-hw = <0x1b>;
 		};
 
 		opp-300000000 {
 			opp-hz = /bits/ 64 <300000000>;
+			opp-peak-kBps = <799014>;
 			required-opps = <&cprh_opp1>;
 			opp-supported-hw = <0x1b>;
 		};
@@ -408,41 +426,57 @@
 &cpu0 {
 	compatible = "qcom,kryo260";
 	capacity-dmips-mhz = <1024>;
+	interconnects = <&bimc MASTER_GNOC_BIMC RPM_ACTIVE_TAG
+			 &bimc SLAVE_EBI RPM_ACTIVE_TAG>;
 };
 
 &cpu1 {
 	compatible = "qcom,kryo260";
 	capacity-dmips-mhz = <1024>;
+	interconnects = <&bimc MASTER_GNOC_BIMC RPM_ACTIVE_TAG
+			 &bimc SLAVE_EBI RPM_ACTIVE_TAG>;
 };
 
 &cpu2 {
 	compatible = "qcom,kryo260";
 	capacity-dmips-mhz = <1024>;
+	interconnects = <&bimc MASTER_GNOC_BIMC RPM_ACTIVE_TAG
+			 &bimc SLAVE_EBI RPM_ACTIVE_TAG>;
 };
 
 &cpu3 {
 	compatible = "qcom,kryo260";
 	capacity-dmips-mhz = <1024>;
+	interconnects = <&bimc MASTER_GNOC_BIMC RPM_ACTIVE_TAG
+			 &bimc SLAVE_EBI RPM_ACTIVE_TAG>;
 };
 
 &cpu4 {
 	compatible = "qcom,kryo260";
 	capacity-dmips-mhz = <640>;
+	interconnects = <&bimc MASTER_GNOC_BIMC RPM_ACTIVE_TAG
+			 &bimc SLAVE_EBI RPM_ACTIVE_TAG>;
 };
 
 &cpu5 {
 	compatible = "qcom,kryo260";
 	capacity-dmips-mhz = <640>;
+	interconnects = <&bimc MASTER_GNOC_BIMC RPM_ACTIVE_TAG
+			 &bimc SLAVE_EBI RPM_ACTIVE_TAG>;
 };
 
 &cpu6 {
 	compatible = "qcom,kryo260";
 	capacity-dmips-mhz = <640>;
+	interconnects = <&bimc MASTER_GNOC_BIMC RPM_ACTIVE_TAG
+			 &bimc SLAVE_EBI RPM_ACTIVE_TAG>;
 };
 
 &cpu7 {
 	compatible = "qcom,kryo260";
 	capacity-dmips-mhz = <640>;
+	interconnects = <&bimc MASTER_GNOC_BIMC RPM_ACTIVE_TAG
+			 &bimc SLAVE_EBI RPM_ACTIVE_TAG>;
 };
 
 &cpufreq_hw {
