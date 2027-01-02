@@ -2852,6 +2852,13 @@ int dpu_encoder_wait_for_commit_done(struct drm_encoder *drm_enc)
 	dpu_enc = to_dpu_encoder_virt(drm_enc);
 	DPU_DEBUG_ENC(dpu_enc, "\n");
 
+	/*
+	 * The wait before a commit that turns the display on sees the new state,
+	 * but nothing was flushed while the encoder was off.
+	 */
+	if (!dpu_enc->enabled)
+		return 0;
+
 	for (i = 0; i < dpu_enc->num_phys_encs; i++) {
 		struct dpu_encoder_phys *phys = dpu_enc->phys_encs[i];
 
