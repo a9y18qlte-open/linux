@@ -2977,7 +2977,8 @@
 		};
 
 		lpass_codec: audio-codec@152c0000 {
-			compatible = "qcom,msm8916-wcd-digital-codec";
+			compatible = "qcom,sdm660-wcd-digital-codec",
+				     "qcom,msm8916-wcd-digital-codec";
 			reg = <0x152c0000 0x400>;
 
 			clocks = <&int_cdc_bclk>,
