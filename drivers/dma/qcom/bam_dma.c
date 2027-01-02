@@ -1680,6 +1680,8 @@ static int __maybe_unused bam_dma_suspend(struct device *dev)
 {
 	struct bam_device *bdev = dev_get_drvdata(dev);
 
+	/* The interrupt handler reads registers, which need the clock */
+	disable_irq(bdev->irq);
 	pm_runtime_force_suspend(dev);
 	clk_unprepare(bdev->bamclk);
 
@@ -1696,6 +1698,7 @@ static int __maybe_unused bam_dma_resume(struct device *dev)
 		return ret;
 
 	pm_runtime_force_resume(dev);
+	enable_irq(bdev->irq);
 
 	return 0;
 }
